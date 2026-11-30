@@ -8,7 +8,8 @@ const imagenes = {
   "New York Cheesecake (RB)": "/imagenes/cheesecake.png",
   "Cruffin Toffee": "/imagenes/cruffin.png",
 };
-export const imagenDe = (nombre) => imagenes[nombre] ?? "/imagenes/cupcake.png";
+// 1) la foto subida desde el admin (guardada en la base)  2) la de la lista de arriba  3) una genérica
+export const imagenDe = (nombre, imagen) => imagen || imagenes[nombre] || "/imagenes/cupcake.png";
 
 // Datos de ejemplo que sigue usando la vista del Vendedor (aún sin conectar a la base)
 export const productosEjemplo = [

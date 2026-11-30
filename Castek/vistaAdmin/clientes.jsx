@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Layout } from "../vistaVendedor/registrarCompra";
 import { pedir } from "../api";
+import { useAvisos } from "../components/Avisos";
 import CampoNumero from "../components/CampoNumero";
 
 const vacio = { nombre: "", ap: "", am: "", telefono: "", calle: "", numero: "", cruzamientos: "" };
@@ -11,6 +12,7 @@ export default function Clientes() {
   const [form, setForm] = useState(vacio);
   const [editando, setEditando] = useState(null);
   const [abierto, setAbierto] = useState(false);   // muestra u oculta el formulario
+  const { exito } = useAvisos();
   const [error, setError] = useState("");
 
   const cargar = useCallback(async () => {
@@ -30,6 +32,7 @@ export default function Clientes() {
       ? await pedir(`/admin/clientes/${editando}`, "PUT", form)
       : await pedir("/admin/clientes", "POST", form);
     if (!ok) return setError(datos.error);
+    exito(editando ? "Cliente actualizado correctamente" : "Cliente registrado correctamente");
     cerrar();
     cargar();
   }
@@ -43,6 +46,7 @@ export default function Clientes() {
   async function alternar(c) {
     const { ok, datos } = await pedir(`/admin/clientes/${c.id}/estado`, "PUT", { activo: !c.activo });
     if (!ok) setError(datos.error);
+    else exito(c.activo ? "Cliente desactivado" : "Cliente activado");
     cargar();
   }
 

@@ -15,7 +15,7 @@ export default function Navbar() {
     <>
       <header className="barra-cafe">
         <button aria-label="Buscar">
-          
+          <img src="/imagenes/buscar.png" alt="" />
         </button>
       </header>
 

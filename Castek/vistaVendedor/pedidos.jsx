@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Layout } from "./registrarCompra";
 import { pedir } from "../api";
+import { useAvisos } from "../components/Avisos";
 import FiltroFechas from "../components/FiltroFechas";
 
 // [valor en la base de datos, texto que se ve]
@@ -16,6 +17,7 @@ const FINALES = ["entregado", "cancelado", "no_entregado"];   // ya no se pueden
 export default function Pedidos({ rol = "vendedor" }) {
   const [filtro, setFiltro] = useState("");        // "" = todos
   const [pedidos, setPedidos] = useState([]);
+  const { exito, confirmar } = useAvisos();
   const [error, setError] = useState("");
   const [desde, setDesde] = useState("");
   const [hasta, setHasta] = useState("");
@@ -37,13 +39,25 @@ export default function Pedidos({ rol = "vendedor" }) {
     // Al entregar se crea la venta: primero se pregunta cómo pagó
     if (nuevo === "entregado" && !metodo_pago) return setCobrando(p);
     let danado = null;
-    if (nuevo === "cancelado" && !window.confirm(`¿Cancelar el pedido ${p.id_ped}? Los productos regresan al inventario.`)) return;
+    if (nuevo === "cancelado") {
+      const seguro = await confirmar({
+        titulo: `¿Cancelar el pedido #${p.id_ped}?`,
+        mensaje: "Los productos regresan al inventario.",
+        confirmar: "Sí, cancelar pedido", cancelar: "No, volver", peligro: true,
+      });
+      if (!seguro) return;
+    }
     if (nuevo === "no_entregado") {
       // Si el producto se dañó NO regresa al inventario
-      danado = window.confirm("¿El producto se dañó?\nAceptar = sí (NO regresa al inventario)\nCancelar = no (regresa al inventario)");
+      danado = await confirmar({
+        titulo: "¿El producto se dañó?",
+        mensaje: "Si se dañó, NO regresa al inventario.\nSi no, regresa al inventario.",
+        confirmar: "Sí, se dañó", cancelar: "No, regresa al inventario", peligro: true,
+      });
     }
     const { ok, datos } = await pedir(`/gestion/pedidos/${p.id_ped}/estatus`, "PUT", { estatus: nuevo, actual: p.estatus, danado, metodo_pago });
     if (!ok) setError(datos.error);
+    else exito(`Pedido #${p.id_ped} actualizado`);
     cargar();
   }
 

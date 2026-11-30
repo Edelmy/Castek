@@ -90,8 +90,8 @@
     }
     body, .vendedor, .vendedor .cuerpo { background: #fff !important; }
     .vendedor .cuerpo { display: block !important; }
-    .recibo, .vendedor main {
-        max-width: 80mm;          /* ancho de ticket */
+    .recibo, .ticket-vendedor {
+        max-width: 80mm;          /* ancho de ticket (solo recibos) */
         margin: 0 auto;
         padding: 0;
         border: none;

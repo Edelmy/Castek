@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import BotonSalir from "../components/BotonSalir";
 import FlechaVolver from "../components/FlechaVolver";
 import { pedir } from "../api";
+import { useAvisos } from "../components/Avisos";
 import { imagenDe } from "../vistaCliente/menu";
 import "../styles/menu.css";
 import "../styles/vendedor.css";
@@ -64,6 +65,7 @@ export default function RegistrarCompra({ rol = "vendedor" }) {
   const [cliente, setCliente] = useState("");      // texto escrito (se busca en la lista de clientes)
   const [pago, setPago] = useState("efectivo");
   const [recibio, setRecibio] = useState("");
+  const { exito } = useAvisos();
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
 
@@ -97,6 +99,7 @@ export default function RegistrarCompra({ rol = "vendedor" }) {
     });
     setEnviando(false);
     if (!ok) return setError(datos.error);
+    exito(`Venta #${datos.id_venta} registrada`);
     navigate(`/${rol}/recibo/${datos.id_venta}`, { state: { recibido, cambio } });
   }
 
@@ -108,7 +111,7 @@ export default function RegistrarCompra({ rol = "vendedor" }) {
           {productos.length === 0 && <p>No hay productos disponibles.</p>}
           {productos.map((p) => (
             <article className="tarjeta" key={p.id}>
-              <img src={imagenDe(p.nombre)} alt={p.nombre} />
+              <img src={imagenDe(p.nombre, p.imagen)} alt={p.nombre} />
               <h3>{p.nombre}</h3>
               <p>$ {p.precio.toFixed(2)}</p>
               <footer>

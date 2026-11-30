@@ -18,7 +18,7 @@ export default function ReciboVendedor({ rol = "vendedor" }) {
     <Layout titulo="Recibo" rol={rol} volver={`/${rol}/ventas`}>
       {error && <p className="msj">{error}</p>}
       {venta && (
-        <>
+        <div className="ticket-vendedor">
           <header>
             <img src="/imagenes/cupcake.png" alt="" />
             <div>
@@ -60,7 +60,7 @@ export default function ReciboVendedor({ rol = "vendedor" }) {
           </table>
 
           <p>¡Gracias por su compra!</p>
-        </>
+        </div>
       )}
 
       <div className="acciones-ticket no-imprimir">

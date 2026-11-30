@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Layout } from "./registrarCompra";
 import { pedir } from "../api";
+import { useAvisos } from "../components/Avisos";
 import FiltroFechas from "../components/FiltroFechas";
 
 export default function Ventas({ rol = "vendedor" }) {
   const [ventas, setVentas] = useState([]);
   const [desde, setDesde] = useState("");
   const [hasta, setHasta] = useState("");
+  const { exito, confirmar } = useAvisos();
   const [error, setError] = useState("");
 
   const cargar = useCallback(async () => {
@@ -18,9 +20,15 @@ export default function Ventas({ rol = "vendedor" }) {
   useEffect(() => { cargar(); }, [cargar]);
 
   async function cancelar(v) {
-    if (!window.confirm(`¿Cancelar la venta ${v.id_venta}? Los productos regresan al inventario.`)) return;
+    const seguro = await confirmar({
+      titulo: `¿Cancelar la venta #${v.id_venta}?`,
+      mensaje: "Los productos regresan al inventario y la venta deja de contar en la caja.",
+      confirmar: "Sí, cancelar venta", cancelar: "No, volver", peligro: true,
+    });
+    if (!seguro) return;
     const { ok, datos } = await pedir(`/ventas/${v.id_venta}/cancelar`, "POST");
     if (!ok) setError(datos.error);
+    else exito(`Venta #${v.id_venta} cancelada`);
     cargar();
   }
 

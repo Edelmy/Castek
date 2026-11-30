@@ -4,11 +4,13 @@ import FlechaVolver from "../components/FlechaVolver";
 import { SERVIDOR, pedir } from "../api";
 import "../styles/registro.css";
 import CampoNumero from "../components/CampoNumero";
+import { useAvisos } from "../components/Avisos";
 
 // Pide los datos del cliente a Flask y sabe guardarlos. Lo usan Registro e Historial.
 export function usePerfil() {
   const [datos, setDatos] = useState(null);   // null = todavía cargando
-  const [aviso, setAviso] = useState("");
+  const { exito } = useAvisos();
+  const [aviso] = useState("");   // los avisos ahora son emergentes (ver Avisos.jsx)
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -16,11 +18,10 @@ export function usePerfil() {
   }, []);
 
   async function guardar(formData) {
-    setAviso("");
     setError("");
     const { ok, datos: respuesta } = await pedir("/perfil", "PUT", formData);
     if (!ok) return setError(respuesta.error);
-    setAviso("¡Tus datos se guardaron correctamente!");
+    exito("¡Tus datos se guardaron correctamente!");
     const nuevo = await pedir("/perfil"); // se vuelve a leer para ver la imagen guardada
     if (nuevo.ok) setDatos(nuevo.datos);
   }

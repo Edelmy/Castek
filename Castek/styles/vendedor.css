@@ -143,3 +143,58 @@
 .filtro-fechas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
 .filtro-fechas button { cursor: pointer; padding: 4px 10px; }
 .filtro-fechas button:disabled { opacity: .5; cursor: default; }
+
+
+/* ---------- Fotos de producto (admin) ---------- */
+.miniatura { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; display: block; }
+.miniatura.grande { width: 64px; height: 64px; }
+.herramientas .casilla { flex-direction: row; align-items: center; gap: 6px; }
+.herramientas .casilla input { min-width: 0; }
+
+
+/* ---------- Reportes y Caja: cifras, tablas y barras ---------- */
+.titulo-reporte { font-size: 22px; color: var(--cafe); margin: 6px 0 4px; text-transform: capitalize; }
+.cifras div small { font-size: 13px; opacity: .85; }
+.cifras div.bueno b { color: #2F7A45; }
+.cifras div.malo  b { color: var(--rojo); }
+.cifras div b.texto { font-size: 20px; line-height: 1.2; }
+.leyenda { font-size: 13px; opacity: .85; margin: 6px 0 10px; }
+.leyenda .punto { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 12px; }
+.leyenda .punto:first-child { margin-left: 0; }
+.punto.verde { background: #4C8C5A; }
+.punto.roja  { background: #C0504D; }
+
+table.reporte { width: 100%; font-variant-numeric: tabular-nums; }
+table.reporte :is(th, td) { padding: 8px 12px; text-align: left; }
+table.reporte .num { text-align: right; white-space: nowrap; }
+table.reporte tbody tr:nth-child(even) td { background: #FBEFE3; }
+table.reporte tbody tr:hover td { background: #F6E2CF; }
+table.reporte tfoot td { background: #E8C9B5; font-weight: 700; color: #5a2d1c; }
+table.reporte td.positivo { color: #2F7A45; }
+table.reporte td.negativo { color: var(--rojo); }
+table.reporte td.medalla { font-size: 20px; text-align: center; width: 70px; }
+table.reporte td.sin-filas { text-align: center; padding: 18px; opacity: .8; }
+table.reporte td.celda-barras { min-width: 160px; }
+table.reporte td.celda-barras small { font-size: 12px; opacity: .85; }
+
+.barra { height: 9px; margin: 3px 0; background: #F0DCC7; border-radius: 6px; overflow: hidden; }
+.barra span { display: block; height: 100%; border-radius: 6px; background: var(--cafe); transition: width .3s; }
+.barra.verde span { background: #4C8C5A; }
+.barra.roja span  { background: #C0504D; }
+.barra.rosa span  { background: #D9718F; }
+
+.vacio { text-align: center; padding: 34px 12px; margin-top: 10px; background: #FFF4EA; border: 1px dashed #E8C9B5; border-radius: 14px; }
+.vacio span { font-size: 42px; display: block; }
+.vacio p { font-size: 18px; font-weight: 600; color: #5a2d1c; margin-top: 6px; }
+.vacio small { opacity: .8; }
+.cargando { opacity: .7; margin: 12px 0; }
+
+.solo-impresion { display: none; }
+@media print {
+    .solo-impresion { display: block; margin-bottom: 12px; }
+    .solo-impresion h2 { font-size: 20px; }
+    .titulo-reporte { display: none; }
+    table.reporte tbody tr:nth-child(even) td { background: none; }
+    .barra { border: 1px solid #ccc; }
+    .barra span, .punto, table.reporte tfoot td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

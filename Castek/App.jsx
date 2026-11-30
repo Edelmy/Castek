@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
 import { API, pedir } from "./api";
+import { AvisosProvider } from "./components/Avisos";
 import Login from "./vistaLogin/login";
 import CrearCuenta from "./vistaLogin/crearCuenta";
 import RegistrarCompra from "./vistaVendedor/registrarCompra";
@@ -74,7 +75,7 @@ export default function App() {
   const [productos, setProductos] = useState([]);
   const recargar = () =>
     pedir("/productos").then(({ ok, datos }) =>
-      setProductos(ok ? datos.map((p) => ({ ...p, imagen: imagenDe(p.nombre) })) : [])
+      setProductos(ok ? datos.map((p) => ({ ...p, imagen: imagenDe(p.nombre, p.imagen) })) : [])
     );
 
   // Al entrar un Cliente se cargan sus productos y sus favoritos guardados
@@ -126,6 +127,7 @@ export default function App() {
   const destino = sesion && inicioDe[sesion.rol];
 
   return (
+    <AvisosProvider>
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<Navigate to="/login" replace />} />
@@ -170,5 +172,6 @@ export default function App() {
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     </BrowserRouter>
+    </AvisosProvider>
   );
 }

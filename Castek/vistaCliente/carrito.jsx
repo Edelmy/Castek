@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import FlechaVolver from "../components/FlechaVolver";
 import { pedir } from "../api";
 import { usePerfil } from "./registro";
+import { useAvisos } from "../components/Avisos";
 import "../styles/carrito.css";
 
 export default function Carrito({ carrito, poner, productos, vaciar, recargar }) {
@@ -14,6 +15,16 @@ export default function Carrito({ carrito, poner, productos, vaciar, recargar })
   const [comentarios, setComentarios] = useState("");
   const [error, setError] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const { exito } = useAvisos();
+
+  // Regla: sin dirección completa no se puede hacer el pedido (el servidor también lo revisa).
+  // "direccion_siempre" viene del servidor: true = todos los pedidos; false = solo a domicilio.
+  const direccionCompleta = !!(datos?.calle && datos?.numero && datos?.cruzamientos);
+  const exigeDireccion = !!datos && (datos.direccion_siempre !== false || entrega === "domicilio");
+  const faltaDireccion = exigeDireccion && !direccionCompleta;
+  const textoDireccion = direccionCompleta
+    ? `${datos.calle} ${datos.numero}, ${datos.cruzamientos}`
+    : "Sin dirección registrada";
 
   const hoy = new Date().toLocaleDateString("sv-SE"); // AAAA-MM-DD
 
@@ -36,6 +47,7 @@ export default function Carrito({ carrito, poner, productos, vaciar, recargar })
     });
     setEnviando(false);
     if (!ok) return setError(r.error);
+    exito("¡Pedido realizado! Aquí está tu recibo.");
     vaciar();       // el carrito queda vacío
     recargar();     // el stock cambió, se vuelven a pedir los productos
     navigate(`/recibo/${r.id_ped}`);
@@ -53,6 +65,9 @@ export default function Carrito({ carrito, poner, productos, vaciar, recargar })
 
           <label htmlFor="telefono">Teléfono:</label>
           <input id="telefono" value={datos?.telefono ?? ""} readOnly />
+
+          <label htmlFor="direccion">Dirección:</label>
+          <input id="direccion" value={datos ? textoDireccion : ""} readOnly />
 
           <label htmlFor="entrega">Tipo de entrega:</label>
           <select id="entrega" value={entrega} onChange={(e) => setEntrega(e.target.value)}>
@@ -96,8 +111,16 @@ export default function Carrito({ carrito, poner, productos, vaciar, recargar })
             </tfoot>
           </table>
 
-          {error && <p className="error-pedido">{error}</p>}
-          <button className="boton" onClick={hacerPedido} disabled={enviando || items.length === 0 || !fecha}>
+          {faltaDireccion && (
+            <p className="msj pendiente">
+              <span>
+                Para realizar tu pedido primero registra tu dirección completa (calle, número y cruzamientos).{" "}
+                <Link to="/registro">Agregar mi dirección</Link>
+              </span>
+            </p>
+          )}
+          {error && !faltaDireccion && <p className="error-pedido">{error}</p>}
+          <button className="boton" onClick={hacerPedido} disabled={enviando || items.length === 0 || !fecha || !datos || faltaDireccion}>
             Realizar pedido
           </button>
         </section>

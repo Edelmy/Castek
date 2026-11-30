@@ -5,10 +5,12 @@ import FlechaVolver from "../components/FlechaVolver";
 import "../styles/registro.css";
 import "../styles/login.css";
 import CampoNumero from "../components/CampoNumero";
+import { useAvisos } from "../components/Avisos";
 
 // Los clientes nuevos crean su propia cuenta aquí. Siempre se crea con rol Cliente.
 export default function CrearCuenta() {
   const navigate = useNavigate();
+  const { exito } = useAvisos();
   const [error, setError] = useState("");
 
   async function enviar(e) {
@@ -19,7 +21,7 @@ export default function CrearCuenta() {
 
     const { ok, datos: r } = await pedir("/registro", "POST", datos);
     if (!ok) return setError(r.error);
-    alert("¡Cuenta creada! Ahora inicia sesión."); // aviso sencillo
+    exito("¡Cuenta creada! Ahora inicia sesión."); // aviso emergente
     navigate("/login");
   }
 
@@ -49,10 +51,9 @@ export default function CrearCuenta() {
           <h3>Datos personales</h3>
           <div className="doble">
             <label>Nombre <input name="nombre" required /></label>
-
+            <label>Teléfono <CampoNumero tipo="telefono" name="telefono" pattern="[0-9]{10}" title="10 dígitos, solo números" /></label>
             <label>Apellido paterno <input name="ap" required /></label>
             <label>Apellido materno <input name="am" /></label>
-            <label>Teléfono <CampoNumero tipo="telefono" name="telefono" pattern="[0-9]{10}" title="10 dígitos, solo números" /></label>
           </div>
 
           <h3>Domicilio (opcional)</h3>

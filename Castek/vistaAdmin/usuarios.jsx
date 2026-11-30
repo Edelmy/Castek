@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Layout } from "../vistaVendedor/registrarCompra";
 import { pedir } from "../api";
+import { useAvisos } from "../components/Avisos";
 import CampoNumero from "../components/CampoNumero";
 
 const vacio = { nombre: "", ap: "", usuario: "", telefono: "", rol: "Vendedor", password: "" };
@@ -10,7 +11,7 @@ export default function Usuarios() {
   const [form, setForm] = useState(vacio);
   const [abierto, setAbierto] = useState(false);
   const [error, setError] = useState("");
-  const [aviso, setAviso] = useState("");
+  const { exito } = useAvisos();
 
   const cargar = useCallback(async () => {
     const { ok, datos } = await pedir("/admin/usuarios");
@@ -23,26 +24,27 @@ export default function Usuarios() {
 
   async function crear(e) {
     e.preventDefault();
-    setError(""); setAviso("");
+    setError("");
     const { ok, datos } = await pedir("/admin/usuarios", "POST", form);
     if (!ok) return setError(datos.error);
-    setForm(vacio); setAbierto(false); setAviso("Usuario creado");
+    setForm(vacio); setAbierto(false); exito("Usuario creado correctamente");
     cargar();
   }
 
   async function alternar(u) {
-    setError(""); setAviso("");
+    setError("");
     const { ok, datos } = await pedir(`/admin/usuarios/${u.id}/estado`, "PUT", { activo: !u.activo });
     if (!ok) setError(datos.error);
+    else exito(u.activo ? `Usuario ${u.usuario} desactivado` : `Usuario ${u.usuario} activado`);
     cargar();
   }
 
   async function restablecer(u) {
     const nueva = window.prompt(`Nueva contraseña para ${u.usuario} (mínimo 6 caracteres):`);
     if (!nueva) return;
-    setError(""); setAviso("");
+    setError("");
     const { ok, datos } = await pedir(`/admin/usuarios/${u.id}/password`, "PUT", { password: nueva });
-    if (ok) setAviso(`Contraseña de ${u.usuario} restablecida`); else setError(datos.error);
+    if (ok) exito(`Contraseña de ${u.usuario} restablecida`); else setError(datos.error);
   }
 
   return (
@@ -70,7 +72,6 @@ export default function Usuarios() {
         </form>
       )}
       {error && <p className="msj">{error}</p>}
-      {aviso && <p>{aviso}</p>}
 
       <table>
         <thead>

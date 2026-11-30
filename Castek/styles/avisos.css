@@ -1,0 +1,107 @@
+/* ============================================================
+   MENSAJES DEL SISTEMA: avisos emergentes, ventana de confirmación
+   y mensajes dentro de las pantallas (.msj, errores del login, etc.)
+   ============================================================ */
+
+/* ---------- Avisos emergentes (arriba a la derecha) ---------- */
+.avisos-pila {
+    position: fixed; top: 16px; right: 16px; z-index: 1000;
+    display: flex; flex-direction: column; gap: 10px;
+    width: min(380px, calc(100vw - 32px));
+    pointer-events: none;
+}
+.aviso-toast {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 14px;
+    background: #FFF8F1;
+    border: 1px solid #E8C9B5; border-left-width: 6px;
+    border-radius: 12px;
+    box-shadow: 0 6px 18px rgba(90, 45, 28, .22);
+    animation: aviso-entra .25s ease-out;
+}
+.aviso-toast p { flex: 1; font-size: 15px; font-weight: 600; color: #4a2a1c; line-height: 1.3; }
+.aviso-toast button { font-size: 14px; color: #8a6a5a; padding: 2px 4px; }
+.aviso-toast button:hover { color: #4a2a1c; }
+.aviso-icono-mini {
+    flex: none; width: 26px; height: 26px; border-radius: 50%;
+    display: grid; place-items: center;
+    color: white; font-weight: 700; font-size: 15px;
+}
+.aviso-toast.exito       { border-left-color: #4C8C5A; }
+.aviso-toast.exito .aviso-icono-mini       { background: #4C8C5A; }
+.aviso-toast.error       { border-left-color: #A52A2A; background: #FFF1EF; }
+.aviso-toast.error .aviso-icono-mini       { background: #A52A2A; }
+.aviso-toast.advertencia { border-left-color: #D9962B; background: #FFF8E8; }
+.aviso-toast.advertencia .aviso-icono-mini { background: #D9962B; }
+.aviso-toast.info        { border-left-color: #A65E43; }
+.aviso-toast.info .aviso-icono-mini        { background: #A65E43; }
+
+@keyframes aviso-entra {
+    from { opacity: 0; transform: translateX(30px); }
+    to   { opacity: 1; transform: none; }
+}
+
+/* ---------- Ventana de confirmación ---------- */
+.aviso-fondo {
+    position: fixed; inset: 0; z-index: 1100;
+    display: grid; place-items: center; padding: 16px;
+    background: rgba(60, 30, 20, .45);
+    animation: aviso-fondo .15s ease-out;
+}
+.aviso-dialogo {
+    width: min(420px, 100%);
+    padding: 26px 24px 20px;
+    background: #FFF8F1;
+    border: 1px solid #E8C9B5; border-radius: 18px;
+    box-shadow: 0 14px 40px rgba(60, 30, 20, .35);
+    text-align: center;
+    animation: aviso-sube .2s ease-out;
+}
+.aviso-icono {
+    width: 54px; height: 54px; margin: 0 auto 12px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: #A65E43; color: white; font-size: 28px; font-weight: 700;
+}
+.aviso-icono.peligro { background: #A52A2A; }
+.aviso-dialogo h2 { font-size: 20px; color: #5a2d1c; margin-bottom: 8px; }
+.aviso-dialogo p  { font-size: 15px; color: #6b4a3b; line-height: 1.4; white-space: pre-line; }
+.aviso-botones { display: flex; justify-content: center; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
+.aviso-btn {
+    padding: 9px 20px; border-radius: 22px; font-size: 15px; font-weight: 600;
+    background: #A65E43; color: white; transition: filter .15s;
+}
+.aviso-btn:hover { filter: brightness(.92); }
+.aviso-btn.peligro { background: #A52A2A; }
+.aviso-btn.secundario { background: #E8C9B5; color: #5a2d1c; }
+.aviso-btn:focus-visible { outline: 3px solid #D9962B; outline-offset: 2px; }
+
+@keyframes aviso-fondo { from { opacity: 0; } to { opacity: 1; } }
+@keyframes aviso-sube  { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+
+/* ---------- Mensajes dentro de las pantallas ---------- */
+p.msj, .pedido p.error-pedido, .registro p.error-texto, .login p.error {
+    display: flex; align-items: flex-start; gap: 10px;
+    margin: 10px 0; padding: 10px 14px;
+    background: #FFF1EF;
+    border: 1px solid #E8B8B2; border-left: 5px solid #A52A2A;
+    border-radius: 10px;
+    color: #7a1f1f; font-weight: 600; text-align: left; line-height: 1.35;
+}
+p.msj::before, .pedido p.error-pedido::before, .registro p.error-texto::before, .login p.error::before {
+    content: "!"; flex: none;
+    width: 22px; height: 22px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: #A52A2A; color: white; font-size: 14px; font-weight: 700;
+}
+/* Mensaje amable (ej. falta registrar la dirección) */
+p.msj.pendiente { background: #FFF8E8; border-color: #EBD3A0; border-left-color: #D9962B; color: #6b4a12; }
+p.msj.pendiente::before { background: #D9962B; }
+p.msj.pendiente a { color: #A65E43; text-decoration: underline; font-weight: 700; }
+
+@media (max-width: 600px) {
+    .avisos-pila { top: 8px; right: 8px; }
+}
+@media print {
+    .avisos-pila, .aviso-fondo { display: none !important; }
+}

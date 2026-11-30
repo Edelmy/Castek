@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Layout } from "../vistaVendedor/registrarCompra";
 import { pedir } from "../api";
+import { useAvisos } from "../components/Avisos";
 import CampoNumero from "../components/CampoNumero";
 import FiltroFechas from "../components/FiltroFechas";
 
@@ -11,6 +12,7 @@ export default function Gastos() {
   const [tipo, setTipo] = useState("");         // "" = todos
   const [desde, setDesde] = useState("");
   const [hasta, setHasta] = useState("");
+  const { exito, confirmar } = useAvisos();
   const [error, setError] = useState("");
 
   const cargar = useCallback(async () => {
@@ -27,13 +29,20 @@ export default function Gastos() {
     const { ok, datos } = await pedir("/admin/gastos", "POST", Object.fromEntries(new FormData(formulario)));
     if (!ok) return setError(datos.error);
     formulario.reset();
+    exito("Gasto registrado correctamente");
     cargar();
   }
 
   async function eliminar(g) {
-    if (!window.confirm(`¿Eliminar el gasto "${g.concepto}"?`)) return;
+    const seguro = await confirmar({
+      titulo: "¿Eliminar este gasto?",
+      mensaje: `"${g.concepto}" dejará de contar en la caja y en los reportes.`,
+      confirmar: "Sí, eliminar", cancelar: "No, conservar", peligro: true,
+    });
+    if (!seguro) return;
     const { ok, datos } = await pedir(`/admin/gastos/${g.id}/desactivar`, "POST");
     if (!ok) setError(datos.error);
+    else exito("Gasto eliminado");
     cargar();
   }
 
