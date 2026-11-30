@@ -1,5 +1,7 @@
 import glob
 import os
+from dotenv import load_dotenv
+load_dotenv() 
 import shutil
 import subprocess
 import sys
@@ -8,8 +10,7 @@ import uuid
 from datetime import date, datetime, time, timedelta
 from functools import wraps
 from getpass import getpass#es para no mostrar la contraseña mientras la escribe
-from dotenv import load_dotenv
-load_dotenv() 
+
 
 import psycopg2#permite la conexión con Postgre
 from flask import Flask, jsonify, request, send_from_directory, session #jsonify convierte datos en respuestas JSON para enviarlas a react
