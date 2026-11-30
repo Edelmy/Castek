@@ -8,6 +8,8 @@ import uuid
 from datetime import date, datetime, time, timedelta
 from functools import wraps
 from getpass import getpass#es para no mostrar la contraseña mientras la escribe
+from dotenv import load_dotenv
+load_dotenv() 
 
 import psycopg2#permite la conexión con Postgre
 from flask import Flask, jsonify, request, send_from_directory, session #jsonify convierte datos en respuestas JSON para enviarlas a react
@@ -17,12 +19,17 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from cifrado import cifrar, descifrar   # cifrado de los datos del cliente (ver cifrado.py)
 
 app = Flask(__name__)
-app.secret_key = 'secret_key' # Clave para proteger la sesión (la cookie del usuario)
+app.secret_key = os.environ['FLASK_SECRET_KEY']# Clave para proteger la sesión (la cookie del usuario)
 app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024   # las imágenes subidas pueden pesar máximo 5 MB
 
 # Carpeta donde se guardan las imágenes de referencia de las direcciones
 CARPETA_IMAGENES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uploads')
 EXTENSIONES = {'png', 'jpg', 'jpeg', 'webp', 'gif'}
+
+# REGLA DE NEGOCIO: ¿todo pedido del cliente necesita su dirección registrada?
+#   True  -> sí, siempre (PickUp y Domicilio)
+#   False -> solo cuando pide entrega a domicilio
+DIRECCION_EN_TODO_PEDIDO = True
 
 # React corre en otro puerto (5173), así que hay que permitirle hablar con Flask
 CORS(app, supports_credentials=True, origins=['http://localhost:5173'])
@@ -34,13 +41,12 @@ CORS(app, supports_credentials=True, origins=['http://localhost:5173'])
 HOST, PUERTO, BASE = 'localhost', 5432, 'castekDB'   # dónde está PostgreSQL y cómo se llama la base
 
 CUENTAS = {
-    'postgres': ('postgres', os.environ.get('PG_CLAVE_POSTGRES', '190305-D')),   # solo para crear-usuario
-    'auth':     ('castek_auth',     os.environ.get('PG_CLAVE_AUTH',     'CAMBIAR_castek_auth')),
-    'Cliente':       ('castek_cliente',  os.environ.get('PG_CLAVE_CLIENTE',  'CAMBIAR_castek_cliente')),
-    'Vendedor':      ('castek_vendedor', os.environ.get('PG_CLAVE_VENDEDOR', 'CAMBIAR_castek_vendedor')),
-    'Administrador': ('castek_admin',    os.environ.get('PG_CLAVE_ADMIN',    'CAMBIAR_castek_admin')),
+    'postgres':      ('postgres',        os.environ['PG_CLAVE_POSTGRES']),
+    'auth':          ('castek_auth',     os.environ['PG_CLAVE_AUTH']),
+    'Cliente':       ('castek_cliente',  os.environ['PG_CLAVE_CLIENTE']),
+    'Vendedor':      ('castek_vendedor', os.environ['PG_CLAVE_VENDEDOR']),
+    'Administrador': ('castek_admin',    os.environ['PG_CLAVE_ADMIN']),
 }
-
 
 def Conexion(cuenta='postgres'):
     # Abre la conexión a PostgreSQL con la cuenta indicada (ver CUENTAS)
@@ -178,7 +184,7 @@ def productos():
     conn = conexion_de_sesion()
     cur = conn.cursor()
     cur.execute(
-        """SELECT pv.id_tipo_prod_vent, p.id_prod, p.nom_prod, pv.precio, t.nom_tipo_venta, p.stock
+        """SELECT pv.id_tipo_prod_vent, p.id_prod, p.nom_prod, pv.precio, t.nom_tipo_venta, p.stock, p.imagen
            FROM producto p
            JOIN presentprodvent pv ON pv.id_prod = p.id_prod
            JOIN tipoventa t        ON t.id_tipo_venta = pv.id_tipo_venta
@@ -190,7 +196,8 @@ def productos():
 
     # id = la presentación (producto + cómo se vende). Es lo que usará el carrito.
     return jsonify([
-        {'id': f[0], 'id_prod': f[1], 'nombre': f[2], 'precio': float(f[3]), 'tipo': f[4], 'stock': f[5]}
+        {'id': f[0], 'id_prod': f[1], 'nombre': f[2], 'precio': float(f[3]), 'tipo': f[4], 'stock': f[5],
+         'imagen': f[6] or ''}
         for f in filas
     ])
 
@@ -277,7 +284,9 @@ def perfil_ver():
     if f is None:
         return jsonify(error='Tu cuenta no tiene registro de cliente'), 404
     claves = ['nombre', 'ap', 'am', 'telefono', 'calle', 'numero', 'cruzamientos', 'imagen', 'comentario', 'ubicacion']
-    return jsonify({k: (descifrar(v) or '') for k, v in zip(claves, f)})   # descifra los datos del cliente
+    perfil = {k: (descifrar(v) or '') for k, v in zip(claves, f)}   # descifra los datos del cliente
+    perfil['direccion_siempre'] = DIRECCION_EN_TODO_PEDIDO          # la pantalla del carrito usa esta regla
+    return jsonify(perfil)
 
 
 @app.put('/api/perfil')
@@ -367,8 +376,10 @@ def pedido_crear():
         if cli is None:
             return jsonify(error='Tu cuenta no tiene registro de cliente'), 404
         id_client, id_direc = cli
-        if tipo == 'domicilio' and id_direc is None:
-            return jsonify(error='Para entrega a domicilio primero guarda tu dirección en tu perfil'), 400
+        # Sin dirección completa (calle, número y cruzamientos) no se puede hacer el pedido
+        if (DIRECCION_EN_TODO_PEDIDO or tipo == 'domicilio') and not direccion_completa(cur, id_direc):
+            return jsonify(error='Para realizar un pedido primero registra tu dirección completa '
+                                 '(calle, número y cruzamientos) en tu perfil', codigo='sin_direccion'), 400
 
         # La base exige que la entrega no sea anterior a "ahora"; si se pide para hoy, se toma el final del día
         entrega = datetime.combine(fecha, time(23, 59))
@@ -406,6 +417,15 @@ def pedido_crear():
     finally:
         conn.close()
     return jsonify(id_ped=id_ped), 201
+
+
+def direccion_completa(cur, id_direc):
+    # True solo si la dirección existe y tiene calle, número y cruzamientos (ya descifrados)
+    if id_direc is None:
+        return False
+    cur.execute('SELECT calle, numero, cruzamientos FROM direccion WHERE id_direc = %s', (id_direc,))
+    f = cur.fetchone()
+    return f is not None and all((descifrar(x) or '').strip() for x in f)
 
 
 @app.get('/api/pedidos')
@@ -787,7 +807,7 @@ def admin_productos():
     cur = conn.cursor()
     cur.execute(
         """SELECT pv.id_tipo_prod_vent, p.id_prod, p.nom_prod, p.descripcion, pv.precio,
-                  t.id_tipo_venta, t.nom_tipo_venta, p.stock, p.estado
+                  t.id_tipo_venta, t.nom_tipo_venta, p.stock, p.estado, p.imagen
            FROM producto p
            JOIN presentprodvent pv ON pv.id_prod = p.id_prod
            JOIN tipoventa t        ON t.id_tipo_venta = pv.id_tipo_venta
@@ -797,7 +817,7 @@ def admin_productos():
     conn.close()
     return jsonify([
         {'id': f[0], 'id_prod': f[1], 'nombre': f[2], 'descripcion': f[3] or '', 'precio': float(f[4]),
-         'id_tipo_venta': f[5], 'tipo': f[6], 'stock': f[7], 'activo': f[8]}
+         'id_tipo_venta': f[5], 'tipo': f[6], 'stock': f[7], 'activo': f[8], 'imagen': f[9] or ''}
         for f in filas
     ])
 
@@ -811,6 +831,46 @@ def admin_tipos_venta():
     filas = cur.fetchall()
     conn.close()
     return jsonify([{'id': f[0], 'nombre': f[1]} for f in filas])
+
+
+# ----- Fotos de productos -----
+FIRMAS_IMAGEN = {                     # los primeros bytes de un archivo dicen qué es en realidad
+    'png': (b'\x89PNG\r\n\x1a\n',), 'jpg': (b'\xff\xd8\xff',), 'jpeg': (b'\xff\xd8\xff',),
+    'gif': (b'GIF87a', b'GIF89a'), 'webp': (b'RIFF',),
+}
+
+
+def datos_de_peticion():
+    # El formulario con foto llega como FormData (multipart); si no, llega como JSON
+    if request.mimetype == 'multipart/form-data':
+        return request.form
+    return request.get_json(silent=True) or {}
+
+
+def guardar_foto(archivo):
+    # Guarda la foto subida en uploads/ con nombre único. Devuelve (ruta, error).
+    if archivo is None or not archivo.filename:
+        return None, None
+    ext = archivo.filename.rsplit('.', 1)[-1].lower() if '.' in archivo.filename else ''
+    if ext not in EXTENSIONES:
+        return None, 'La foto debe ser png, jpg, jpeg, webp o gif'
+    cabecera = archivo.stream.read(12)
+    archivo.stream.seek(0)
+    if not any(cabecera.startswith(f) for f in FIRMAS_IMAGEN[ext]) or (ext == 'webp' and cabecera[8:12] != b'WEBP'):
+        return None, 'El archivo no es una imagen válida'
+    os.makedirs(CARPETA_IMAGENES, exist_ok=True)
+    nombre = f'{uuid.uuid4().hex}.{ext}'
+    archivo.save(os.path.join(CARPETA_IMAGENES, nombre))
+    return f'/uploads/{nombre}', None
+
+
+def borrar_foto(ruta):
+    # Borra del disco una foto que ya no se usa (solo si está dentro de uploads/)
+    if ruta and ruta.startswith('/uploads/'):
+        try:
+            os.remove(os.path.join(CARPETA_IMAGENES, os.path.basename(ruta)))
+        except OSError:
+            pass
 
 
 def leer_producto(d):
@@ -830,21 +890,25 @@ def leer_producto(d):
 @app.post('/api/admin/productos')
 @ADMIN
 def admin_producto_crear():
-    datos, error = leer_producto(request.get_json() or {})
+    datos, error = leer_producto(datos_de_peticion())
     if error:
         return jsonify(error=error), 400
     nombre, descripcion, precio, stock, tipo = datos
+    imagen, error = guardar_foto(request.files.get('imagen'))
+    if error:
+        return jsonify(error=error), 400
     conn = conexion_de_sesion()
     cur = conn.cursor()
     try:
-        cur.execute('INSERT INTO producto (nom_prod, descripcion, stock) VALUES (%s, %s, %s) RETURNING id_prod',
-                    (nombre, descripcion, stock))
+        cur.execute('INSERT INTO producto (nom_prod, descripcion, stock, imagen) VALUES (%s, %s, %s, %s) RETURNING id_prod',
+                    (nombre, descripcion, stock, imagen))
         id_prod = cur.fetchone()[0]
         cur.execute('INSERT INTO presentprodvent (precio, id_tipo_venta, id_prod) VALUES (%s, %s, %s)',
                     (precio, tipo, id_prod))
         conn.commit()
     except psycopg2.Error as e:
         conn.rollback()
+        borrar_foto(imagen)          # si falló, no dejar la foto huérfana en el disco
         return jsonify(error=mensaje_de(e)), 400
     finally:
         conn.close()
@@ -854,24 +918,37 @@ def admin_producto_crear():
 @app.put('/api/admin/productos/<int:id_pres>')
 @ADMIN
 def admin_producto_editar(id_pres):
-    datos, error = leer_producto(request.get_json() or {})
+    d = datos_de_peticion()
+    datos, error = leer_producto(d)
     if error:
         return jsonify(error=error), 400
     nombre, descripcion, precio, stock, tipo = datos
+    nueva, error = guardar_foto(request.files.get('imagen'))
+    if error:
+        return jsonify(error=error), 400
+    quitar = str(d.get('quitar_imagen') or '') == '1'
     conn = conexion_de_sesion()
     cur = conn.cursor()
     try:
-        cur.execute('SELECT id_prod FROM presentprodvent WHERE id_tipo_prod_vent = %s', (id_pres,))
+        cur.execute('''SELECT p.id_prod, p.imagen FROM presentprodvent pv
+                       JOIN producto p ON p.id_prod = pv.id_prod WHERE pv.id_tipo_prod_vent = %s''', (id_pres,))
         fila = cur.fetchone()
         if fila is None:
+            borrar_foto(nueva)
             return jsonify(error='Producto no encontrado'), 404
-        cur.execute('UPDATE producto SET nom_prod=%s, descripcion=%s, stock=%s WHERE id_prod=%s',
-                    (nombre, descripcion, stock, fila[0]))
+        id_prod, anterior = fila
+        # foto nueva -> reemplaza; "quitar" -> la borra; si no se toca, se conserva la que tenía
+        imagen = nueva if nueva else (None if quitar else anterior)
+        cur.execute('UPDATE producto SET nom_prod=%s, descripcion=%s, stock=%s, imagen=%s WHERE id_prod=%s',
+                    (nombre, descripcion, stock, imagen, id_prod))
         cur.execute('UPDATE presentprodvent SET precio=%s, id_tipo_venta=%s WHERE id_tipo_prod_vent=%s',
                     (precio, tipo, id_pres))
         conn.commit()
+        if imagen != anterior:
+            borrar_foto(anterior)    # ya con todo guardado, se elimina la foto vieja del disco
     except psycopg2.Error as e:
         conn.rollback()
+        borrar_foto(nueva)
         return jsonify(error=mensaje_de(e)), 400
     finally:
         conn.close()
