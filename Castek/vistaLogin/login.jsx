@@ -14,6 +14,8 @@ export default function Login({ alEntrar }) {
   async function entrar(e) {
     e.preventDefault(); // evita que la página se recargue al enviar el formulario
     setError("");
+    // MODIFICADO: validación antes de llamar al servidor
+    if (!usuario.trim() || !password) return setError("Escribe tu usuario y tu contraseña");
 
     try {
       // POST: le manda a Flask el usuario y la contraseña
@@ -21,7 +23,7 @@ export default function Login({ alEntrar }) {
         method: "POST",
         credentials: "include", // permite que viaje la cookie de sesión
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ usuario, password }),
+        body: JSON.stringify({ usuario: usuario.trim(), password }),   // MODIFICADO: sin espacios sobrantes
       });
       const datos = await respuesta.json(); // { usuario, rol }  o  { error }
 
@@ -49,7 +51,7 @@ export default function Login({ alEntrar }) {
 
           <label>
             🤎Usuario:
-            <input name="usuario" value={usuario} onChange={(e) => setUsuario(e.target.value)} />
+            <input name="usuario" value={usuario} onChange={(e) => setUsuario(e.target.value)} autoComplete="username" autoFocus />
           </label>
 
           <label>
@@ -59,6 +61,7 @@ export default function Login({ alEntrar }) {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
             />
           </label>
 

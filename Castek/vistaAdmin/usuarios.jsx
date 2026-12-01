@@ -42,6 +42,7 @@ export default function Usuarios() {
   async function restablecer(u) {
     const nueva = window.prompt(`Nueva contraseña para ${u.usuario} (mínimo 6 caracteres):`);
     if (!nueva) return;
+    if (nueva.length < 6) return setError("La contraseña debe tener al menos 6 caracteres");   // MODIFICADO: se valida antes de enviar
     setError("");
     const { ok, datos } = await pedir(`/admin/usuarios/${u.id}/password`, "PUT", { password: nueva });
     if (ok) exito(`Contraseña de ${u.usuario} restablecida`); else setError(datos.error);
@@ -59,8 +60,8 @@ export default function Usuarios() {
         <form className="herramientas" onSubmit={crear}>
           <label>Nombre <input name="nombre" value={form.nombre} onChange={cambiar} required /></label>
           <label>Apellido <input name="ap" value={form.ap} onChange={cambiar} required /></label>
-          <label>Usuario <input name="usuario" value={form.usuario} onChange={cambiar} required /></label>
-          <label>Teléfono <CampoNumero tipo="telefono" name="telefono" value={form.telefono} onChange={cambiar} /></label>
+          <label>Usuario <input name="usuario" value={form.usuario} onChange={cambiar} pattern="[A-Za-z0-9_.\-]{3,30}" title="De 3 a 30 caracteres: letras, números, punto, guion o guion bajo (sin espacios)" required /></label>   {/* MODIFICADO: formato validado */}
+          <label>Teléfono <CampoNumero tipo="telefono" name="telefono" value={form.telefono} onChange={cambiar} pattern="[0-9]{10}" title="10 dígitos" /></label>
           <label>Rol
             <select name="rol" value={form.rol} onChange={cambiar}>
               <option>Vendedor</option>

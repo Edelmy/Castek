@@ -1,0 +1,251 @@
+/* ============================================================
+   MEJORAS DE DISEÑO Y MOVIMIENTO (archivo NUEVO)
+   Se carga al final (ver main.jsx), así que afina lo de los demás
+   archivos .css sin tocarlos. Solo CSS: no necesita librerías nuevas.
+   Contenido:
+     1) Base (transiciones, foco, scroll suave)
+     2) Barras de navegación
+     3) Botones y formularios
+     4) Tarjetas del menú + botón del carrito con contador
+     5) Tablas y panel lateral (Vendedor / Administrador)
+     6) Ventanas emergentes y formulario de pedidos
+     7) Nosotros (cliente y editor del administrador) y Clientes
+     8) Pantallas chicas, accesibilidad e impresión
+   ============================================================ */
+
+:root {
+    --sombra-suave: 0 4px 14px rgba(90, 45, 28, .12);
+    --sombra-fuerte: 0 10px 26px rgba(90, 45, 28, .22);
+    --curva: cubic-bezier(.2, .8, .2, 1);
+}
+
+/* ---------- 1) BASE ---------- */
+html { scroll-behavior: smooth; }
+body { background: linear-gradient(180deg, #F9F0E7 0%, #F5E9DE 45%, #F2E3D5 100%) fixed; }
+::selection { background: #E8C9B5; color: #5a2d1c; }
+
+/* Anillo de foco visible para quien navega con teclado */
+:focus-visible { outline: 3px solid #D9962B; outline-offset: 2px; }
+
+/* Cada pantalla entra suavemente (se repite en cada cambio de ruta porque la pantalla se vuelve a montar) */
+@keyframes entrar    { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes aparecer  { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop       { 0% { transform: scale(.6); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes latido    { 0% { transform: scale(1); } 40% { transform: scale(1.3); } 100% { transform: scale(1); } }
+@keyframes rebote    { 0% { transform: scale(.3); } 60% { transform: scale(1.35); } 100% { transform: scale(1); } }
+
+main, .seccion-historia, .imagen-nosotros { animation: entrar .45s var(--curva) backwards; }
+
+/* ---------- 2) BARRAS DE NAVEGACIÓN ---------- */
+.barra-menu {
+    position: sticky; top: 0; z-index: 40;
+    background: rgba(240, 220, 199, .94);
+    backdrop-filter: blur(6px);
+    box-shadow: 0 2px 8px rgba(90, 45, 28, .12);
+}
+.barra-menu div a { transition: color .2s, transform .2s var(--curva); }
+.barra-menu div a:hover { color: var(--cafe); transform: translateY(-1px); }
+.barra-menu div a:hover::after { width: 100%; }               /* la línea también aparece al pasar el mouse */
+.barra-menu div a::after { transition: width .35s var(--curva); }
+.barra-menu div a img { transition: transform .3s var(--curva); }
+.barra-menu div a:hover img { transform: scale(1.18) rotate(-6deg); }
+.barra-menu > a img { transition: transform .3s var(--curva); }
+.barra-menu > a:hover img { transform: scale(1.1); }
+.barra-cafe button { transition: transform .2s; }
+.barra-cafe button:hover { transform: scale(1.12); }
+.logo { transition: letter-spacing .3s var(--curva); }
+.logo:hover { letter-spacing: .5px; }
+
+.flecha-volver { transition: transform .25s var(--curva), background .2s, box-shadow .2s; }
+.flecha-volver:hover { transform: translateX(-4px); box-shadow: var(--sombra-fuerte); }
+
+/* ---------- 3) BOTONES Y FORMULARIOS ---------- */
+.boton {
+    cursor: pointer;
+    transition: transform .2s var(--curva), box-shadow .2s, filter .2s, background .2s;
+}
+.boton:hover { filter: brightness(.9); transform: translateY(-2px); box-shadow: 0 6px 14px rgba(120, 30, 30, .3); }
+.boton:active { transform: translateY(0) scale(.97); box-shadow: none; }
+.boton:disabled { transform: none; box-shadow: none; filter: grayscale(.4); }
+.boton.secundario { background: #E8C9B5; color: #5a2d1c; }
+.boton.peligro { background: #8B1A1A; }
+button { transition: transform .15s, filter .2s, background .2s, color .2s; }
+
+input, select, textarea { transition: box-shadow .2s, background .2s, border-color .2s; }
+input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 3px rgba(166, 94, 67, .35); }
+input:invalid:not(:placeholder-shown):not(:focus) { box-shadow: 0 0 0 2px rgba(165, 42, 42, .55); }   /* marca en rojo lo que no cumple el formato */
+input[readonly] { background: #EFE3D8; color: #6b4a3b; cursor: default; }
+input[type="file"] { cursor: pointer; }
+select { cursor: pointer; }
+
+.perfil { box-shadow: var(--sombra-suave); }
+
+/* ---------- 4) TARJETAS DEL MENÚ ---------- */
+.tarjeta {
+    border-radius: 14px;
+    box-shadow: var(--sombra-suave);
+    transition: transform .3s var(--curva), box-shadow .3s;
+    animation: entrar .5s var(--curva) backwards;
+}
+.tarjeta:hover { transform: translateY(-6px); box-shadow: var(--sombra-fuerte); }
+.tarjeta > img { border-radius: 14px 14px 0 0; transition: filter .3s; }
+.tarjeta:hover > img { filter: saturate(1.15) brightness(1.03); }
+.tarjeta > button[aria-pressed="true"] svg { animation: latido .35s var(--curva); }
+.tarjeta footer .boton { animation: pop .25s var(--curva); }
+
+/* Las tarjetas aparecen una tras otra */
+.lista .tarjeta:nth-child(2), .productos .tarjeta:nth-child(2) { animation-delay: .05s; }
+.lista .tarjeta:nth-child(3), .productos .tarjeta:nth-child(3) { animation-delay: .10s; }
+.lista .tarjeta:nth-child(4), .productos .tarjeta:nth-child(4) { animation-delay: .15s; }
+.lista .tarjeta:nth-child(5), .productos .tarjeta:nth-child(5) { animation-delay: .20s; }
+.lista .tarjeta:nth-child(6), .productos .tarjeta:nth-child(6) { animation-delay: .25s; }
+.lista .tarjeta:nth-child(n+7), .productos .tarjeta:nth-child(n+7) { animation-delay: .30s; }
+
+/* Botón flotante del carrito con contador de artículos */
+.boton-carrito {
+    position: fixed; right: 22px; bottom: 24px; z-index: 60;
+    width: 64px; height: 64px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: var(--rojo);
+    box-shadow: 0 6px 18px rgba(120, 30, 30, .45);
+    transition: transform .25s var(--curva), box-shadow .25s, background .2s;
+    animation: pop .4s var(--curva);
+}
+.boton-carrito img { width: 30px; height: 30px; object-fit: contain; filter: brightness(0) invert(1); }
+.boton-carrito:hover { transform: scale(1.1) rotate(-6deg); background: #8B1A1A; box-shadow: 0 10px 24px rgba(120, 30, 30, .55); }
+.boton-carrito:active { transform: scale(.95); }
+.contador-carrito {
+    position: absolute; top: -6px; right: -6px;
+    min-width: 27px; height: 27px; padding: 0 7px;
+    display: grid; place-items: center;
+    border: 2px solid var(--rojo); border-radius: 14px;
+    background: #fff; color: var(--rojo);
+    font-size: 15px; font-weight: 700; line-height: 1;
+    animation: rebote .4s var(--curva);
+}
+
+/* ---------- 5) TABLAS Y PANEL LATERAL ---------- */
+.cuerpo tbody tr, .pedido tbody tr, .historial tbody tr { transition: background .2s; }
+.cuerpo tbody tr:hover, .pedido tbody tr:hover, .historial tbody tr:hover { background: #F6E2CF; }
+.cuerpo tbody tr.relleno:hover, .pedido tbody tr.relleno:hover, .historial tbody tr.relleno:hover { background: none; }
+.cuerpo table, .pedido table, .historial table { box-shadow: var(--sombra-suave); }
+.cuerpo td a, .historial td a { color: var(--cafe); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.cuerpo td a:hover { color: var(--rojo); }
+.cuerpo td button { cursor: pointer; }
+.cuerpo td button:hover { transform: translateY(-1px); }
+
+.vendedor > header { box-shadow: 0 2px 6px rgba(0, 0, 0, .15); }
+.cuerpo aside { gap: 16px; }
+.cuerpo aside a:not(.boton) { transition: background .25s, transform .25s var(--curva), box-shadow .25s; }
+.cuerpo aside a:not(.boton):hover { background: rgba(245, 233, 222, .75); transform: translateX(3px); }
+.cuerpo aside a.active { box-shadow: var(--sombra-suave); }
+.cuerpo aside a img { transition: transform .3s var(--curva); }
+.cuerpo aside a:hover img { transform: scale(1.12); }
+
+.filtros button { transition: background .2s, color .2s, transform .2s var(--curva); }
+.filtros button:hover { transform: translateY(-1px); }
+.filtros button.agregar-pedido { margin-left: auto; background: var(--rojo); color: #fff; font-weight: 600; }
+.filtros button.agregar-pedido:hover { background: #8B1A1A; }
+
+.cifras div { transition: transform .25s var(--curva), box-shadow .25s; }
+.cifras div:hover { transform: translateY(-3px); box-shadow: var(--sombra-suave); }
+
+/* ---------- 6) VENTANAS EMERGENTES Y FORMULARIO DE PEDIDOS ---------- */
+.fondo-modal { animation: aparecer .2s ease-out; backdrop-filter: blur(3px); background: rgba(60, 30, 20, .45); }
+.modal { border-radius: 16px; box-shadow: 0 14px 40px rgba(60, 30, 20, .35); animation: entrar .28s var(--curva); }
+.modal.ancho { width: min(640px, 94vw); max-height: 90vh; overflow-y: auto; text-align: left; align-items: stretch; }
+.modal.ancho h2 { color: var(--cafe); }
+.modal label { display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.modal :is(input, select) { border: 1px solid #E8C9B5; }
+.botones-modal { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+
+.detalle-pedido { max-height: 190px; overflow-y: auto; padding: 10px 12px; border-radius: 10px; background: #FFF4EA; text-align: left; }
+.detalle-pedido small { display: block; margin-top: 6px; }
+.linea-nueva { color: #2F7A45; font-weight: 600; animation: pop .25s var(--curva); }
+.linea-nueva button { margin-left: 6px; color: #E8383D; }
+.agregar-producto { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.agregar-producto select { flex: 1 1 220px; min-width: 0; }
+
+.formulario-pedido {
+    margin: 4px 0 18px; padding: 16px 18px;
+    background: #FFF4EA; border: 1px solid #E8C9B5; border-radius: 14px;
+    box-shadow: var(--sombra-suave);
+    animation: entrar .35s var(--curva);
+}
+.formulario-pedido h2 { margin-bottom: 8px; font-size: 20px; color: var(--cafe); }
+.formulario-pedido table { margin: 10px 0; }
+.campo-cantidad { width: 72px; min-width: 0 !important; }
+
+/* ---------- 7) NOSOTROS Y CLIENTES ---------- */
+.nosotros-contenido { display: grid; grid-template-columns: 1.2fr 1fr; gap: 28px; align-items: center; padding: 6px 0 30px; }
+.nosotros-texto {
+    font-family: 'Cormorant Garamond', serif; font-size: 21px; line-height: 1.7;
+    color: #4a2a1c; text-align: justify; white-space: pre-line;
+}
+.nosotros-imagen {
+    width: 100%; max-height: 340px; object-fit: cover;
+    border-radius: 24px 24px 80px 24px;
+    box-shadow: var(--sombra-fuerte);
+    transition: transform .4s var(--curva);
+    animation: entrar .6s var(--curva) .15s backwards;
+}
+.nosotros-imagen:hover { transform: scale(1.03) rotate(-1deg); }
+
+.editor-nosotros { display: flex; flex-direction: column; gap: 16px; max-width: 840px; }
+.editor-nosotros > label, .editor-nosotros .subir { display: flex; flex-direction: column; gap: 4px; font-size: 16px; }
+.editor-nosotros textarea {
+    padding: 10px 14px; border: 1px solid #E8C9B5; border-radius: 14px;
+    background: #fff; font: inherit; resize: vertical; outline: none;
+}
+.editor-nosotros fieldset { padding: 12px 14px; border: 1px solid #E8C9B5; border-radius: 14px; background: #FFF4EA; }
+.editor-nosotros legend { padding: 0 6px; color: var(--cafe); font-weight: 600; }
+.galeria { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 10px; }
+.galeria label {
+    position: relative; cursor: pointer; overflow: hidden;
+    border: 3px solid transparent; border-radius: 14px;
+    transition: transform .25s var(--curva), border-color .2s, box-shadow .2s;
+}
+.galeria label:hover { transform: translateY(-3px); box-shadow: var(--sombra-suave); }
+.galeria label.elegida { border-color: var(--rojo); transform: scale(1.06); box-shadow: var(--sombra-suave); }
+.galeria input { position: absolute; opacity: 0; pointer-events: none; }
+.galeria img { width: 92px; height: 92px; object-fit: cover; }
+.vista-nosotros { padding: 14px 16px; border-radius: 14px; background: #FFF4EA; border: 1px dashed #E8C9B5; }
+.vista-nosotros h3 { margin-bottom: 6px; color: var(--cafe); font-size: 17px; }
+.vista-nosotros .nosotros-texto { font-size: 18px; }
+.editor-nosotros .boton { align-self: flex-start; }
+
+.celda-referencia a, .celda-referencia small { display: block; }
+.celda-referencia .miniatura { margin: 4px auto; transition: transform .25s var(--curva); }
+.celda-referencia .miniatura:hover { transform: scale(1.6); position: relative; z-index: 5; box-shadow: var(--sombra-fuerte); }
+
+/* ---------- 8) PANTALLAS CHICAS, ACCESIBILIDAD E IMPRESIÓN ---------- */
+@media (max-width: 800px) {
+    .nosotros-contenido { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+    .barra-menu { height: auto; min-height: 39px; flex-wrap: wrap; gap: 4px 10px; padding: 6px 8px; }
+    .cuerpo { grid-template-columns: 1fr; }
+    .cuerpo aside { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 10px 6px; }
+    .cuerpo aside a img { width: 28px; height: 28px; }
+    .cuerpo aside .boton { margin-top: 0; }
+    .cuerpo main { min-width: 0; padding: 12px; overflow-x: auto; }   /* las tablas anchas se desplazan de lado */
+    .cuerpo table { min-width: 640px; }
+    .filtros button.agregar-pedido { margin-left: 0; }
+    .boton-carrito { right: 14px; bottom: 16px; width: 58px; height: 58px; }
+}
+
+/* Si la persona tiene activado "reducir movimiento" en su sistema, se quitan las animaciones */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: .001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .001ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+@media print {
+    * { animation: none !important; }
+    .boton-carrito { display: none !important; }
+    .barra-menu { position: static; }
+}

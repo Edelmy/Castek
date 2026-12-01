@@ -52,3 +52,7 @@
     .lista { padding: 25px 15px 10px; }
     .tarjeta { flex-basis: 145px; }
 }
+
+/* NUEVO: botón "Encargar para después" en los productos agotados */
+.tarjeta footer:has(.encargar) { flex-direction: column; gap: 6px; }
+.tarjeta footer .boton.encargar { font-size: 12px; padding: 5px 10px; text-decoration: none; }

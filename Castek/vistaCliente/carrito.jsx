@@ -79,7 +79,7 @@ export default function Carrito({ carrito, poner, productos, vaciar, recargar })
           <input id="fecha" type="date" min={hoy} value={fecha} onChange={(e) => setFecha(e.target.value)} />
 
           <label htmlFor="comentarios">Comentarios:</label>
-          <input id="comentarios" value={comentarios} onChange={(e) => setComentarios(e.target.value)} />
+          <input id="comentarios" value={comentarios} maxLength="300" onChange={(e) => setComentarios(e.target.value)} />   {/* MODIFICADO: máximo 300 caracteres */}
         </form>
 
         <section>
@@ -120,7 +120,7 @@ export default function Carrito({ carrito, poner, productos, vaciar, recargar })
             </p>
           )}
           {error && !faltaDireccion && <p className="error-pedido">{error}</p>}
-          <button className="boton" onClick={hacerPedido} disabled={enviando || items.length === 0 || !fecha || !datos || faltaDireccion}>
+          <button className="boton" onClick={hacerPedido} disabled={enviando || items.length === 0 || !fecha || fecha < hoy || !datos || faltaDireccion}   /* MODIFICADO: fecha anterior a hoy tampoco */>
             Realizar pedido
           </button>
         </section>

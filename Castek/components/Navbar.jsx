@@ -7,6 +7,7 @@ const enlaces = [
   ["Menú", "/menu"],
   ["Pedidos", "/pedidos", "carrito"],
   ["Favoritos", "/favoritos", "corazon"],
+  ["Encargos", "/encargos"],   // NUEVO
   ["Historial", "/historial"],
 ];
 

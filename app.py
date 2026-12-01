@@ -1,5 +1,8 @@
 import glob
+import json   # MODIFICADO: guarda el texto/imagen del módulo Nosotros
+import math   # MODIFICADO: validar que los números no sean NaN/infinito
 import os
+import re     # MODIFICADO: validar usuario y links
 from dotenv import load_dotenv
 load_dotenv() 
 import shutil
@@ -34,6 +37,13 @@ DIRECCION_EN_TODO_PEDIDO = True
 
 # React corre en otro puerto (5173), así que hay que permitirle hablar con Flask
 CORS(app, supports_credentials=True, origins=['http://localhost:5173'])
+
+
+# MODIFICADO: si una imagen pesa más de 5 MB, Flask respondía con HTML y React no mostraba nada.
+# Ahora responde JSON con el mensaje.
+@app.errorhandler(413)
+def archivo_muy_grande(_):
+    return jsonify(error='El archivo pesa más de 5 MB'), 413
 
 
 # Cada rol de la aplicación usa SU cuenta de PostgreSQL. Así la base de datos
@@ -112,9 +122,11 @@ def cerrar_sesiones_de(id_usuario):
 # LOGIN
 @app.post('/api/login')
 def login():
-    datos = request.get_json() # lo que manda React: {"usuario": "...", "password": "..."}
-    usuario = datos.get('usuario', '').strip()
-    password = datos.get('password', '')
+    datos = request.get_json(silent=True) or {} # lo que manda React: {"usuario": "...", "password": "..."}  (MODIFICADO: ya no truena si llega vacío)
+    usuario = (datos.get('usuario') or '').strip()
+    password = datos.get('password') or ''
+    if not usuario or not password:   # MODIFICADO: validación de campos vacíos
+        return jsonify(error='Escribe tu usuario y tu contraseña'), 400
 
     conn = Conexion('auth')   # el "portero": solo puede consultar usuarios para el login
     cur = conn.cursor()
@@ -152,8 +164,13 @@ def login():
     session['usuario'] = fila[1]
     session['rol'] = fila[3]
 
+    # NUEVO: si el administrador restableció su contraseña, debe cambiarla antes de usar el sistema
+    debe_cambiar = debe_cambiar_password(fila[0])
+    if debe_cambiar:
+        session['debe_cambiar'] = True
+
     # React recibe el rol y con eso decide qué pantalla mostrar.
-    return jsonify(usuario=fila[1], rol=fila[3])
+    return jsonify(usuario=fila[1], rol=fila[3], debe_cambiar=debe_cambiar)   # NUEVO: debe_cambiar
 #-------------------------------------------------------------------------------------
 
 
@@ -163,7 +180,7 @@ def login():
 def me():
     if 'id' not in session:
         return jsonify(error='Sin sesión'), 401
-    return jsonify(usuario=session['usuario'], rol=session['rol'])
+    return jsonify(usuario=session['usuario'], rol=session['rol'], debe_cambiar=bool(session.get('debe_cambiar')))   # NUEVO: debe_cambiar
 
 
 @app.post('/api/logout')
@@ -223,6 +240,29 @@ def mensaje_de(error):
     return (error.diag.message_primary or str(error)) if hasattr(error, 'diag') else str(error)
 
 
+def url_valida(texto):
+    # MODIFICADO (NUEVO): el link de ubicación debe empezar con http:// o https:// (evita javascript: y texto suelto)
+    return len(texto) <= 500 and bool(re.fullmatch(r'https?://[^\s/$.?#][^\s]*', texto))
+
+
+def lineas_de_items(cur, items):
+    # MODIFICADO (NUEVO): convierte [{id, cantidad}] en [(id_prod, id_tipo_venta, cantidad)] y junta los repetidos.
+    # Lo usan los pedidos que registra el personal y la edición del administrador.
+    juntas = {}
+    for it in items:
+        if not isinstance(it, dict):
+            raise ValueError('Producto no válido')
+        cantidad = int(it.get('cantidad', 0))
+        if cantidad <= 0:
+            raise ValueError('Cantidad no válida')
+        cur.execute('SELECT id_prod, id_tipo_venta FROM presentprodvent WHERE id_tipo_prod_vent = %s', (it.get('id'),))
+        pres = cur.fetchone()
+        if pres is None:
+            raise ValueError('Uno de los productos ya no existe')
+        juntas[pres] = juntas.get(pres, 0) + cantidad
+    return [(p, t, c) for (p, t), c in juntas.items()]
+
+
 def datos_cliente(cur):
     # (id_client, id_direc) del cliente que tiene la sesión abierta, o None
     cur.execute('SELECT id_client, id_direc FROM cliente WHERE id_usuario = %s', (session['id'],))
@@ -238,6 +278,12 @@ def registro():
     nombre = d.get('nombre', '').strip()
     if not usuario or not nombre or not d.get('ap', '').strip() or len(password) < 6:
         return jsonify(error='Escribe tu nombre, tu apellido paterno, un usuario y una contraseña de al menos 6 caracteres'), 400
+    # MODIFICADO: validaciones nuevas
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{3,30}', usuario):
+        return jsonify(error='El usuario debe tener de 3 a 30 caracteres (letras, números, punto, guion o guion bajo, sin espacios)'), 400
+    tel = (d.get('telefono') or '').strip()
+    if tel and not (tel.isdigit() and len(tel) == 10):
+        return jsonify(error='El teléfono debe tener 10 dígitos'), 400
 
     conn = Conexion('auth')
     cur = conn.cursor()
@@ -299,17 +345,19 @@ def perfil_guardar():
     if not nombre or not calle:
         return jsonify(error='El nombre y la calle son obligatorios'), 400
 
+    # MODIFICADO: validaciones nuevas (teléfono y link de ubicación)
+    tel = f.get('telefono', '').strip()
+    if tel and not (tel.isdigit() and len(tel) == 10):
+        return jsonify(error='El teléfono debe tener 10 dígitos'), 400
+    ubic = f.get('ubicacion', '').strip()
+    if ubic and not url_valida(ubic):
+        return jsonify(error='El link de la ubicación debe empezar con http:// o https://'), 400
+
     # Si subió una imagen nueva, se guarda con un nombre único
-    imagen = None
-    archivo = request.files.get('imagen')
-    if archivo and archivo.filename:
-        ext = archivo.filename.rsplit('.', 1)[-1].lower()
-        if ext not in EXTENSIONES:
-            return jsonify(error='La imagen debe ser png, jpg, jpeg, webp o gif'), 400
-        os.makedirs(CARPETA_IMAGENES, exist_ok=True)
-        nom_archivo = f'{uuid.uuid4().hex}.{ext}'
-        archivo.save(os.path.join(CARPETA_IMAGENES, nom_archivo))
-        imagen = f'/uploads/{nom_archivo}'
+    # MODIFICADO: ahora se usa guardar_foto(), que además revisa que el contenido sea realmente una imagen
+    imagen, error = guardar_foto(request.files.get('imagen'))
+    if error:
+        return jsonify(error=error), 400
 
     conn = conexion_de_sesion()
     cur = conn.cursor()
@@ -346,6 +394,7 @@ def perfil_guardar():
         conn.commit()
     except psycopg2.Error as e:
         conn.rollback()
+        borrar_foto(imagen)   # MODIFICADO: si falló, no dejar la imagen huérfana en el disco
         return jsonify(error=mensaje_de(e)), 400
     finally:
         conn.close()
@@ -533,10 +582,21 @@ def clientes_lista():
     # Para elegir al cliente al registrar una venta (si no se elige, es venta de mostrador)
     conn = conexion_de_sesion()
     cur = conn.cursor()
-    cur.execute("SELECT id_client, nombre, ap FROM cliente WHERE estado = TRUE")
+    # MODIFICADO: ahora también trae teléfono y dirección (para rellenar el pedido automáticamente)
+    cur.execute(
+        """SELECT c.id_client, c.nombre, c.ap, c.telefono, d.calle, d.numero, d.cruzamientos
+           FROM cliente c LEFT JOIN direccion d ON d.id_direc = c.id_direc
+           WHERE c.estado = TRUE"""
+    )
     filas = cur.fetchall()
     conn.close()
-    lista = [{'id': f[0], 'nombre': f'{descifrar(f[1])} {descifrar(f[2]) or ""}'.strip()} for f in filas]
+    lista = []
+    for f in filas:
+        calle, numero, cruz = (descifrar(x) or '' for x in f[4:7])
+        lista.append({'id': f[0], 'nombre': f'{descifrar(f[1])} {descifrar(f[2]) or ""}'.strip(),
+                      'telefono': descifrar(f[3]) or '', 'calle': calle, 'numero': numero, 'cruzamientos': cruz,
+                      'direccion_completa': all((calle.strip(), numero.strip(), cruz.strip())),
+                      'direccion_siempre': DIRECCION_EN_TODO_PEDIDO})   # la regla de negocio, para que React avise
     lista.sort(key=lambda c: c['nombre'].lower())      # se ordena aquí, ya descifrado
     return jsonify(lista)
 
@@ -749,6 +809,66 @@ def gestion_pedidos():
     ])
 
 
+@app.post('/api/gestion/pedidos')
+@solo_rol(*PERSONAL)
+def gestion_pedido_crear():
+    # MODIFICADO (NUEVO): el Vendedor o el Administrador registran un pedido a nombre de un cliente.
+    # La dirección NO se manda desde el navegador: sale de la base de datos (la del cliente elegido).
+    d = request.get_json(silent=True) or {}
+    items = d.get('items') or []
+    tipo = d.get('tipo_entrega', 'pickup')
+    try:
+        id_client = int(d.get('id_client'))
+    except (TypeError, ValueError):
+        return jsonify(error='Elige al cliente del pedido'), 400
+    try:
+        fecha = date.fromisoformat(d.get('fecha_entrega') or '')
+    except (TypeError, ValueError):
+        return jsonify(error='Elige la fecha de entrega'), 400
+    if fecha < date.today():
+        return jsonify(error='La fecha de entrega no puede ser anterior a hoy'), 400
+    if tipo not in ('pickup', 'domicilio'):
+        return jsonify(error='Tipo de entrega no válido'), 400
+    if not isinstance(items, list) or not items:
+        return jsonify(error='Agrega al menos un producto al pedido'), 400
+    observaciones = (d.get('observaciones') or '').strip()
+    if len(observaciones) > 300:
+        return jsonify(error='Las observaciones pueden tener máximo 300 caracteres'), 400
+
+    conn = conexion_de_sesion()
+    cur = conn.cursor()
+    try:
+        cur.execute('SELECT id_direc FROM cliente WHERE id_client = %s AND estado = TRUE', (id_client,))
+        fila = cur.fetchone()
+        if fila is None:
+            return jsonify(error='El cliente no existe o está desactivado'), 404
+        # Misma regla de negocio que en el pedido del cliente
+        if (DIRECCION_EN_TODO_PEDIDO or tipo == 'domicilio') and not direccion_completa(cur, fila[0]):
+            return jsonify(error='Este cliente no tiene dirección completa (calle, número y cruzamientos). '
+                                 'Regístrala primero en Clientes.', codigo='sin_direccion'), 400
+
+        entrega = datetime.combine(fecha, time(23, 59))
+        cur.execute(
+            """INSERT INTO pedidos (fecha_entrega, observaciones, tipo_entrega, id_client)
+               VALUES (%s, %s, %s, %s) RETURNING id_ped""",
+            (entrega, observaciones or None, tipo, id_client),
+        )
+        id_ped = cur.fetchone()[0]
+        # Ordenados por id_prod para evitar deadlocks (igual que en el pedido del cliente)
+        for id_prod, id_tipo, cantidad in sorted(lineas_de_items(cur, items)):
+            cur.execute(
+                'INSERT INTO detallepedido (cantidad, id_prod, id_tipo_venta, id_ped) VALUES (%s, %s, %s, %s)',
+                (cantidad, id_prod, id_tipo, id_ped),
+            )
+        conn.commit()
+    except (psycopg2.Error, ValueError, TypeError) as e:
+        conn.rollback()
+        return jsonify(error=mensaje_de(e)), 400
+    finally:
+        conn.close()
+    return jsonify(id_ped=id_ped), 201
+
+
 @app.put('/api/gestion/pedidos/<int:id_ped>/estatus')
 @solo_rol(*PERSONAL)
 def gestion_pedido_estatus(id_ped):
@@ -756,6 +876,9 @@ def gestion_pedido_estatus(id_ped):
     nuevo, actual = d.get('estatus'), d.get('actual')
     if nuevo not in ESTATUS or actual not in ESTATUS:
         return jsonify(error='Estatus no válido'), 400
+    # MODIFICADO: cancelar un pedido es solo del Administrador (aunque alguien mande la petición a mano)
+    if nuevo == 'cancelado' and session['rol'] != 'Administrador':
+        return jsonify(error='Solo el administrador puede cancelar pedidos'), 403
     pago = d.get('metodo_pago') or 'efectivo'
     if nuevo == 'entregado' and pago not in ('efectivo', 'transferencia'):
         return jsonify(error='Método de pago no válido'), 400
@@ -798,6 +921,59 @@ def correr(cur, conn, sql, params=()):
     except psycopg2.Error as e:
         conn.rollback()
         return mensaje_de(e)
+
+
+# ----- Editar pedidos (SOLO administrador) -----
+@app.put('/api/admin/pedidos/<int:id_ped>')
+@ADMIN
+def admin_pedido_editar(id_ped):
+    # MODIFICADO (NUEVO): el administrador puede cambiar el tipo de entrega y agregar más productos
+    # a un pedido que todavía no se entrega. (Cancelar se hace con /api/gestion/pedidos/<id>/estatus.)
+    d = request.get_json(silent=True) or {}
+    tipo = d.get('tipo_entrega')
+    agregar = d.get('agregar') or []
+    if tipo not in (None, 'pickup', 'domicilio'):
+        return jsonify(error='Tipo de entrega no válido'), 400
+    if not isinstance(agregar, list):
+        return jsonify(error='Productos no válidos'), 400
+    if tipo is None and not agregar:
+        return jsonify(error='No hay cambios que guardar'), 400
+
+    conn = conexion_de_sesion()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            """SELECT p.estatus, p.tipo_entrega, c.id_direc
+               FROM pedidos p JOIN cliente c ON c.id_client = p.id_client
+               WHERE p.id_ped = %s FOR UPDATE OF p""",
+            (id_ped,),
+        )
+        fila = cur.fetchone()
+        if fila is None:
+            return jsonify(error='Pedido no encontrado'), 404
+        estatus, tipo_actual, id_direc = fila
+        if estatus not in ('pendiente', 'en_proceso'):
+            return jsonify(error='Solo se pueden editar pedidos pendientes o en preparación'), 409
+        if tipo and tipo != tipo_actual:
+            if tipo == 'domicilio' and not direccion_completa(cur, id_direc):
+                return jsonify(error='El cliente no tiene dirección completa para una entrega a domicilio'), 400
+            cur.execute('UPDATE pedidos SET tipo_entrega = %s WHERE id_ped = %s', (tipo, id_ped))
+        for id_prod, id_tipo, cantidad in sorted(lineas_de_items(cur, agregar)):
+            cur.execute('SELECT estado FROM producto WHERE id_prod = %s', (id_prod,))
+            if not (cur.fetchone() or [False])[0]:
+                raise ValueError('Uno de los productos no está disponible')
+            # El trigger de la base descuenta el stock y recalcula el total del pedido
+            cur.execute(
+                'INSERT INTO detallepedido (cantidad, id_prod, id_tipo_venta, id_ped) VALUES (%s, %s, %s, %s)',
+                (cantidad, id_prod, id_tipo, id_ped),
+            )
+        conn.commit()
+    except (psycopg2.Error, ValueError, TypeError) as e:
+        conn.rollback()
+        return jsonify(error=mensaje_de(e)), 400
+    finally:
+        conn.close()
+    return jsonify(mensaje='Pedido actualizado')
 
 
 # ----- Productos (una fila = producto + cómo se vende) -----
@@ -882,6 +1058,8 @@ def leer_producto(d):
         stock = int(d.get('stock') or 0)
         tipo = int(d.get('id_tipo_venta'))
     except (TypeError, ValueError):
+        return None, 'Revisa el precio, la existencia y la presentación'
+    if not math.isfinite(precio):   # MODIFICADO: rechaza NaN / infinito
         return None, 'Revisa el precio, la existencia y la presentación'
     if not nombre or precio < 0 or stock < 0:
         return None, 'Escribe el nombre; el precio y la existencia no pueden ser negativos'
@@ -976,8 +1154,15 @@ def leer_cliente(f):
     if tel and not (tel.isdigit() and len(tel) == 10):
         return None, 'El teléfono debe tener 10 dígitos'
     limpio = lambda k: (f.get(k) or '').strip() or None
+    # MODIFICADO: ahora también se leen el link de ubicación y el comentario de referencia
+    ubicacion, comentario = limpio('ubicacion'), limpio('comentario')
+    if ubicacion and not url_valida(ubicacion):
+        return None, 'El link de la ubicación debe empezar con http:// o https://'
+    if comentario and len(comentario) > 300:
+        return None, 'El comentario de referencia puede tener máximo 300 caracteres'
     return {'nombre': nombre, 'ap': limpio('ap'), 'am': limpio('am'), 'telefono': tel or None,
-            'calle': limpio('calle'), 'numero': limpio('numero'), 'cruzamientos': limpio('cruzamientos')}, None
+            'calle': limpio('calle'), 'numero': limpio('numero'), 'cruzamientos': limpio('cruzamientos'),
+            'ubicacion': ubicacion, 'comentario': comentario}, None
 
 
 @app.get('/api/admin/clientes')
@@ -988,9 +1173,10 @@ def admin_clientes():
     cur = conn.cursor()
     # Ya no se puede buscar con ILIKE en SQL: los datos están cifrados. Se traen, se descifran
     # y se filtra/ordena aquí (con pocos cientos de clientes es instantáneo).
+    # MODIFICADO: se agregan d.ima_ref, d.com_ref y d.link_ubi (imagen, comentario y link de la dirección)
     cur.execute(
         """SELECT c.id_client, c.nombre, c.ap, c.am, c.telefono, c.estado, c.id_usuario IS NOT NULL,
-                  d.calle, d.numero, d.cruzamientos
+                  d.calle, d.numero, d.cruzamientos, d.ima_ref, d.com_ref, d.link_ubi
            FROM cliente c LEFT JOIN direccion d ON d.id_direc = c.id_direc"""
     )
     filas = cur.fetchall()
@@ -1002,7 +1188,8 @@ def admin_clientes():
             continue
         clientes.append({'id': f[0], 'nombre': nombre, 'ap': ap, 'am': am, 'telefono': tel, 'activo': f[5],
                          'tiene_cuenta': f[6], 'calle': calle, 'numero': numero, 'cruzamientos': cruz,
-                         'direccion': ', '.join(x for x in (calle, numero, cruz) if x)})
+                         'direccion': ', '.join(x for x in (calle, numero, cruz) if x),
+                         'imagen': f[10] or '', 'comentario': descifrar(f[11]) or '', 'ubicacion': descifrar(f[12]) or ''})
     clientes.sort(key=lambda c: (not c['activo'], c['nombre'].lower(), c['ap'].lower()))
     return jsonify(clientes)
 
@@ -1010,16 +1197,25 @@ def admin_clientes():
 @app.post('/api/admin/clientes')
 @ADMIN
 def admin_cliente_crear():
-    d, error = leer_cliente(request.get_json() or {})
+    peticion = datos_de_peticion()   # MODIFICADO: ahora puede llegar como FormData (trae imagen)
+    d, error = leer_cliente(peticion)
     if error:
         return jsonify(error=error), 400
+    imagen, error = guardar_foto(request.files.get('imagen'))
+    if error:
+        return jsonify(error=error), 400
+    if (d['ubicacion'] or d['comentario'] or imagen) and not d['calle']:
+        borrar_foto(imagen)
+        return jsonify(error='Para guardar imagen, comentario o link de ubicación primero escribe la calle'), 400
     conn = conexion_de_sesion()
     cur = conn.cursor()
     try:
         id_direc = None
         if d['calle']:
-            cur.execute('INSERT INTO direccion (calle, numero, cruzamientos) VALUES (%s, %s, %s) RETURNING id_direc',
-                        (cifrar(d['calle']), cifrar(d['numero']), cifrar(d['cruzamientos'])))
+            cur.execute('''INSERT INTO direccion (calle, numero, cruzamientos, com_ref, link_ubi, ima_ref)
+                           VALUES (%s, %s, %s, %s, %s, %s) RETURNING id_direc''',
+                        (cifrar(d['calle']), cifrar(d['numero']), cifrar(d['cruzamientos']),
+                         cifrar(d['comentario']), cifrar(d['ubicacion']), imagen))
             id_direc = cur.fetchone()[0]
         cur.execute('INSERT INTO cliente (nombre, ap, am, telefono, id_direc) VALUES (%s, %s, %s, %s, %s) RETURNING id_client',
                     (cifrar(d['nombre']), cifrar(d['ap']), cifrar(d['am']), cifrar(d['telefono']), id_direc))
@@ -1027,6 +1223,7 @@ def admin_cliente_crear():
         conn.commit()
     except psycopg2.Error as e:
         conn.rollback()
+        borrar_foto(imagen)
         return jsonify(error=mensaje_de(e)), 400
     finally:
         conn.close()
@@ -1036,29 +1233,55 @@ def admin_cliente_crear():
 @app.put('/api/admin/clientes/<int:id_client>')
 @ADMIN
 def admin_cliente_editar(id_client):
-    d, error = leer_cliente(request.get_json() or {})
+    peticion = datos_de_peticion()   # MODIFICADO: FormData (puede traer una imagen nueva)
+    d, error = leer_cliente(peticion)
     if error:
         return jsonify(error=error), 400
+    nueva, error = guardar_foto(request.files.get('imagen'))
+    if error:
+        return jsonify(error=error), 400
+    quitar = str(peticion.get('quitar_imagen') or '') == '1'
     conn = conexion_de_sesion()
     cur = conn.cursor()
     try:
-        cur.execute('SELECT id_direc FROM cliente WHERE id_client = %s', (id_client,))
+        cur.execute('''SELECT c.id_direc, d.ima_ref FROM cliente c
+                       LEFT JOIN direccion d ON d.id_direc = c.id_direc WHERE c.id_client = %s''', (id_client,))
         fila = cur.fetchone()
         if fila is None:
+            borrar_foto(nueva)
             return jsonify(error='Cliente no encontrado'), 404
-        id_direc = fila[0]
+        id_direc, anterior = fila
+        # foto nueva -> reemplaza; "quitar" -> la borra; si no se toca, se conserva la que tenía
+        imagen = nueva if nueva else (None if quitar else anterior)
+        hay_extras = bool(d['ubicacion'] or d['comentario'] or imagen)
+        if id_direc is None and hay_extras and not d['calle']:
+            borrar_foto(nueva)
+            return jsonify(error='Para guardar imagen, comentario o link de ubicación primero escribe la calle'), 400
         if d['calle'] and id_direc is None:
-            cur.execute('INSERT INTO direccion (calle, numero, cruzamientos) VALUES (%s, %s, %s) RETURNING id_direc',
-                        (cifrar(d['calle']), cifrar(d['numero']), cifrar(d['cruzamientos'])))
+            cur.execute('''INSERT INTO direccion (calle, numero, cruzamientos, com_ref, link_ubi, ima_ref)
+                           VALUES (%s, %s, %s, %s, %s, %s) RETURNING id_direc''',
+                        (cifrar(d['calle']), cifrar(d['numero']), cifrar(d['cruzamientos']),
+                         cifrar(d['comentario']), cifrar(d['ubicacion']), imagen))
             id_direc = cur.fetchone()[0]
-        elif d['calle']:
-            cur.execute('UPDATE direccion SET calle=%s, numero=%s, cruzamientos=%s WHERE id_direc=%s',
-                        (cifrar(d['calle']), cifrar(d['numero']), cifrar(d['cruzamientos']), id_direc))
+        elif id_direc is not None:
+            campos, valores = [], []
+            if d['calle']:      # igual que antes: la dirección solo se cambia si se escribió la calle
+                campos += ['calle=%s', 'numero=%s', 'cruzamientos=%s']
+                valores += [cifrar(d['calle']), cifrar(d['numero']), cifrar(d['cruzamientos'])]
+            if 'comentario' in peticion:
+                campos.append('com_ref=%s'); valores.append(cifrar(d['comentario']))
+            if 'ubicacion' in peticion:
+                campos.append('link_ubi=%s'); valores.append(cifrar(d['ubicacion']))
+            campos.append('ima_ref=%s'); valores.append(imagen)
+            cur.execute(f'UPDATE direccion SET {", ".join(campos)} WHERE id_direc=%s', valores + [id_direc])
         cur.execute('UPDATE cliente SET nombre=%s, ap=%s, am=%s, telefono=%s, id_direc=%s WHERE id_client=%s',
                     (cifrar(d['nombre']), cifrar(d['ap']), cifrar(d['am']), cifrar(d['telefono']), id_direc, id_client))
         conn.commit()
+        if imagen != anterior:
+            borrar_foto(anterior)    # ya con todo guardado, se elimina la imagen vieja del disco
     except psycopg2.Error as e:
         conn.rollback()
+        borrar_foto(nueva)
         return jsonify(error=mensaje_de(e)), 400
     finally:
         conn.close()
@@ -1106,6 +1329,12 @@ def admin_usuario_crear():
         return jsonify(error='Aquí solo se crean Administradores y Vendedores'), 400
     if not usuario or not nombre or not ap or len(password) < 6:
         return jsonify(error='Escribe nombre, apellido, usuario y una contraseña de al menos 6 caracteres'), 400
+    # MODIFICADO: validaciones nuevas
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{3,30}', usuario):
+        return jsonify(error='El usuario debe tener de 3 a 30 caracteres (letras, números, punto, guion o guion bajo, sin espacios)'), 400
+    tel = (d.get('telefono') or '').strip()
+    if tel and not (tel.isdigit() and len(tel) == 10):
+        return jsonify(error='El teléfono debe tener 10 dígitos'), 400
     conn = conexion_de_sesion()
     cur = conn.cursor()
     try:
@@ -1194,6 +1423,8 @@ def admin_gasto_crear():
         fecha = date.fromisoformat(d.get('fecha') or date.today().isoformat())
     except (TypeError, ValueError):
         return jsonify(error='Revisa el monto y la fecha'), 400
+    if not math.isfinite(monto):   # MODIFICADO: rechaza NaN / infinito
+        return jsonify(error='Revisa el monto y la fecha'), 400
     if not concepto or monto < 0 or tipo not in ('fijo', 'variable'):
         return jsonify(error='Escribe el concepto, un monto válido y el tipo (fijo o variable)'), 400
     conn = conexion_de_sesion()
@@ -1264,10 +1495,10 @@ def admin_corte():
     d = request.get_json() or {}
     try:
         inicial = float(d.get('monto_inicial') or 0)
-    except ValueError:
+    except (TypeError, ValueError):
         return jsonify(error='Monto inicial no válido'), 400
-    if inicial < 0:
-        return jsonify(error='El monto inicial no puede ser negativo'), 400
+    if not math.isfinite(inicial) or inicial < 0:   # MODIFICADO: también rechaza NaN / infinito
+        return jsonify(error='El monto inicial no puede ser negativo ni inválido'), 400
     conn = conexion_de_sesion()
     cur = conn.cursor()
     try:
@@ -1353,6 +1584,469 @@ def admin_reporte(tipo):
         return jsonify(error='Reporte desconocido'), 404
     conn.close()
     return jsonify(columnas=columnas, filas=filas, dinero=dinero)
+
+
+# ---------------------------------------------------------------- NOSOTROS (texto e imagen editables por el administrador)
+# MODIFICADO (NUEVO): se guarda en nosotros.json junto a app.py (no hace falta tocar la base de datos).
+ARCHIVO_NOSOTROS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'nosotros.json')
+NOSOTROS_BASE = {
+    'descripcion': 'En Castek Sweet preparamos pasteles, cheesecakes y postres artesanales con ingredientes de calidad '
+                   'y mucho cariño. Cada pedido se hornea al momento para que llegue fresco a tu mesa. '
+                   '¡Gracias por endulzar tus momentos con nosotros!',
+    'imagen': '/imagenes/tiramisu.png',
+}
+# Imágenes decorativas que ya vienen con el proyecto (carpeta public/imagenes)
+IMAGENES_DECORATIVAS = ['milhojas', 'tiramisu', 'cheesecake', 'cruffin', 'cupcake']
+
+
+def leer_nosotros():
+    try:
+        with open(ARCHIVO_NOSOTROS, encoding='utf-8') as a:
+            guardado = json.load(a)
+        return {**NOSOTROS_BASE, **{k: guardado[k] for k in NOSOTROS_BASE if guardado.get(k)}}
+    except (OSError, ValueError):
+        return dict(NOSOTROS_BASE)
+
+
+@app.get('/api/nosotros')
+def nosotros_ver():
+    if 'id' not in session:
+        return jsonify(error='Sin sesión'), 401
+    return jsonify(leer_nosotros())
+
+
+def imagenes_para_nosotros(cur):
+    # Imágenes que el administrador puede elegir: las decorativas del proyecto, las fotos de los productos
+    # y la que esté puesta ahora. NO se ofrecen las imágenes de referencia de los clientes (son datos privados).
+    rutas = [f'/imagenes/{n}.png' for n in IMAGENES_DECORATIVAS]
+    cur.execute("SELECT DISTINCT imagen FROM producto WHERE imagen IS NOT NULL AND imagen <> '' ORDER BY imagen")
+    rutas += [f[0] for f in cur.fetchall() if f[0].startswith('/uploads/')]
+    actual = leer_nosotros()['imagen']
+    if actual not in rutas:
+        rutas.append(actual)
+    return rutas
+
+
+@app.get('/api/admin/nosotros')
+@ADMIN
+def admin_nosotros_ver():
+    conn = conexion_de_sesion()
+    cur = conn.cursor()
+    rutas = imagenes_para_nosotros(cur)
+    conn.close()
+    return jsonify(**leer_nosotros(), galeria=rutas)
+
+
+@app.put('/api/admin/nosotros')
+@ADMIN
+def admin_nosotros_guardar():
+    d = datos_de_peticion()     # llega como FormData (puede traer una imagen nueva)
+    descripcion = (d.get('descripcion') or '').strip()
+    if not 20 <= len(descripcion) <= 800:
+        return jsonify(error='La descripción debe tener entre 20 y 800 caracteres'), 400
+
+    actual = leer_nosotros()
+    nueva, error = guardar_foto(request.files.get('imagen'))
+    if error:
+        return jsonify(error=error), 400
+    imagen = nueva
+    if imagen is None:
+        elegida = (d.get('imagen_ruta') or '').strip()
+        if elegida:
+            conn = conexion_de_sesion()
+            cur = conn.cursor()
+            permitidas = imagenes_para_nosotros(cur)
+            conn.close()
+            if elegida not in permitidas:
+                return jsonify(error='Esa imagen no está disponible'), 400
+            imagen = elegida
+        else:
+            imagen = actual['imagen']
+
+    try:   # se escribe en un archivo temporal y luego se reemplaza, para no dejar el archivo a medias
+        temporal = ARCHIVO_NOSOTROS + '.tmp'
+        with open(temporal, 'w', encoding='utf-8') as a:
+            json.dump({'descripcion': descripcion, 'imagen': imagen}, a, ensure_ascii=False, indent=2)
+        os.replace(temporal, ARCHIVO_NOSOTROS)
+    except OSError:
+        borrar_foto(nueva)
+        return jsonify(error='No se pudo guardar. Revisa los permisos de la carpeta del proyecto.'), 500
+    return jsonify(mensaje='Nosotros actualizado')
+
+
+
+# ================================================================ FUNCIONES NUEVAS
+# Todo lo de esta sección es NUEVO. No cambia ninguna consulta ni función que ya existía.
+# Necesita las tablas de nuevas_funciones.sql.
+
+# ---------------------------------------------------------------- CAMBIO DE CONTRASEÑA OBLIGATORIO
+def debe_cambiar_password(id_usuario):
+    # True si el administrador restableció la contraseña de esta cuenta y aún no la cambia.
+    # Si la tabla todavía no existe (no se ha ejecutado nuevas_funciones.sql), simplemente responde False.
+    conn = Conexion('auth')
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT 1 FROM cambio_password_pendiente WHERE id_usuario = %s', (id_usuario,))
+        return cur.fetchone() is not None
+    except psycopg2.Error:
+        return False
+    finally:
+        conn.close()
+
+
+RUTAS_SIN_CAMBIO = ('/api/me', '/api/logout', '/api/cambiar-password')
+
+
+@app.before_request
+def exigir_cambio_password():
+    # Mientras la persona tenga la contraseña temporal, el servidor solo le deja cambiarla o salir.
+    # (No basta con esconder pantallas en React: aquí se bloquea cualquier otra petición.)
+    if 'id' in session and session.get('debe_cambiar') and request.path.startswith('/api/') \
+            and request.path not in RUTAS_SIN_CAMBIO:
+        return jsonify(error='Debes cambiar tu contraseña antes de continuar', codigo='cambiar_password'), 403
+    return None
+
+
+@app.post('/api/cambiar-password')
+def cambiar_password():
+    if 'id' not in session:
+        return jsonify(error='Sin sesión'), 401
+    if not session.get('debe_cambiar'):
+        return jsonify(error='No tienes un cambio de contraseña pendiente'), 400
+    d = request.get_json(silent=True) or {}
+    nueva = d.get('password') or ''
+    if len(nueva) < 6:
+        return jsonify(error='La contraseña debe tener al menos 6 caracteres'), 400
+    if nueva != (d.get('repetir') or ''):
+        return jsonify(error='Las contraseñas no coinciden'), 400
+
+    conn = Conexion('auth')
+    cur = conn.cursor()
+    try:
+        cur.execute('SELECT contrasena FROM usuario WHERE id_usuario = %s', (session['id'],))
+        actual = cur.fetchone()
+        if actual and check_password_hash(actual[0], nueva):
+            return jsonify(error='La contraseña nueva debe ser distinta a la temporal'), 400
+        cur.execute("SELECT set_config('app.id_usuario', %s, false)", (str(session['id']),))
+        # La función de la base guarda el hash y quita la marca de "pendiente"
+        cur.execute('SELECT cambiar_password_obligatorio(%s, %s)', (session['id'], generate_password_hash(nueva)))
+        conn.commit()
+    except psycopg2.Error as e:
+        conn.rollback()
+        return jsonify(error=mensaje_de(e)), 400
+    finally:
+        conn.close()
+    session.pop('debe_cambiar', None)
+    return jsonify(mensaje='Contraseña actualizada')
+
+
+@app.put('/api/admin/clientes/<int:id_client>/password')
+@ADMIN
+def admin_cliente_password(id_client):
+    # El administrador pone una contraseña temporal; el cliente la cambia al iniciar sesión.
+    password = (request.get_json(silent=True) or {}).get('password') or ''
+    if len(password) < 6:
+        return jsonify(error='La contraseña temporal debe tener al menos 6 caracteres'), 400
+    conn = conexion_de_sesion()
+    cur = conn.cursor()
+    try:
+        cur.execute('SELECT id_usuario FROM cliente WHERE id_client = %s', (id_client,))
+        fila = cur.fetchone()
+        if fila is None:
+            return jsonify(error='Cliente no encontrado'), 404
+        if fila[0] is None:
+            return jsonify(error='Este cliente no tiene una cuenta para iniciar sesión'), 400
+        id_usuario = fila[0]
+        cur.execute('UPDATE usuario SET contrasena = %s WHERE id_usuario = %s',
+                    (generate_password_hash(password), id_usuario))
+        cur.execute('INSERT INTO cambio_password_pendiente (id_usuario) VALUES (%s) ON CONFLICT (id_usuario) DO NOTHING',
+                    (id_usuario,))
+        conn.commit()
+    except psycopg2.Error as e:
+        conn.rollback()
+        return jsonify(error=mensaje_de(e)), 400
+    finally:
+        conn.close()
+    cerrar_sesiones_de(id_usuario)   # si tenía la sesión abierta, se cierra
+    return jsonify(mensaje='Contraseña restablecida. El cliente deberá cambiarla al iniciar sesión')
+
+
+# ---------------------------------------------------------------- ENCARGOS (productos sin existencia, para después)
+ESTATUS_ENCARGO = ('pendiente', 'atendido', 'cancelado')
+
+
+@app.post('/api/encargos')
+@solo_rol('Cliente')
+def encargo_crear():
+    d = request.get_json(silent=True) or {}
+    tipo = d.get('tipo_entrega', 'pickup')
+    try:
+        cantidad = int(d.get('cantidad', 0))
+    except (TypeError, ValueError):
+        cantidad = 0
+    if cantidad <= 0:
+        return jsonify(error='Escribe una cantidad válida'), 400
+    try:
+        fecha = date.fromisoformat(d.get('fecha_entrega') or '')
+    except (TypeError, ValueError):
+        return jsonify(error='Elige la fecha en que quieres tu encargo'), 400
+    if fecha <= date.today():
+        return jsonify(error='Un encargo es para una fecha posterior a hoy'), 400
+    if tipo not in ('pickup', 'domicilio'):
+        return jsonify(error='Tipo de entrega no válido'), 400
+    observaciones = (d.get('observaciones') or '').strip()
+    if len(observaciones) > 300:
+        return jsonify(error='Los comentarios pueden tener máximo 300 caracteres'), 400
+
+    conn = conexion_de_sesion()
+    cur = conn.cursor()
+    try:
+        cli = datos_cliente(cur)
+        if cli is None:
+            return jsonify(error='Tu cuenta no tiene registro de cliente'), 404
+        id_client, id_direc = cli
+        # Misma regla de negocio que el pedido normal
+        if (DIRECCION_EN_TODO_PEDIDO or tipo == 'domicilio') and not direccion_completa(cur, id_direc):
+            return jsonify(error='Para hacer un encargo primero registra tu dirección completa '
+                                 '(calle, número y cruzamientos) en tu perfil', codigo='sin_direccion'), 400
+        cur.execute(
+            """SELECT p.stock, p.estado FROM presentprodvent pv
+               JOIN producto p ON p.id_prod = pv.id_prod WHERE pv.id_tipo_prod_vent = %s""",
+            (d.get('id'),),
+        )
+        prod = cur.fetchone()
+        if prod is None or not prod[1]:
+            return jsonify(error='Ese producto ya no está disponible en el menú'), 404
+        if prod[0] > 0:
+            return jsonify(error='Este producto sí hay en existencia: agrégalo a tu pedido normal desde el menú'), 400
+        cur.execute(
+            """INSERT INTO encargo (id_client, id_tipo_prod_vent, cantidad, fecha_entrega, tipo_entrega, observaciones)
+               VALUES (%s, %s, %s, %s, %s, %s) RETURNING id_encargo""",
+            (id_client, d.get('id'), cantidad, fecha, tipo, observaciones or None),
+        )
+        id_encargo = cur.fetchone()[0]
+        conn.commit()
+    except psycopg2.Error as e:
+        conn.rollback()
+        return jsonify(error=mensaje_de(e)), 400
+    finally:
+        conn.close()
+    return jsonify(id_encargo=id_encargo), 201
+
+
+@app.get('/api/encargos')
+@solo_rol('Cliente')
+def encargos_lista():
+    conn = conexion_de_sesion()
+    cur = conn.cursor()
+    cur.execute(
+        """SELECT e.id_encargo, pr.nom_prod, tv.nom_tipo_venta, e.cantidad, e.fecha_entrega, e.tipo_entrega,
+                  e.estatus, e.id_ped
+           FROM encargo e
+           JOIN cliente c           ON c.id_client = e.id_client
+           JOIN presentprodvent pv  ON pv.id_tipo_prod_vent = e.id_tipo_prod_vent
+           JOIN producto pr         ON pr.id_prod = pv.id_prod
+           JOIN tipoventa tv        ON tv.id_tipo_venta = pv.id_tipo_venta
+           WHERE c.id_usuario = %s ORDER BY e.id_encargo DESC""",
+        (session['id'],),
+    )
+    filas = cur.fetchall()
+    conn.close()
+    return jsonify([
+        {'id': f[0], 'producto': f[1], 'tipo': f[2], 'cantidad': f[3], 'fecha_entrega': f[4].strftime('%d/%m/%Y'),
+         'tipo_entrega': f[5], 'estatus': f[6], 'id_ped': f[7]}
+        for f in filas
+    ])
+
+
+@app.post('/api/encargos/<int:id_encargo>/cancelar')
+@solo_rol('Cliente')
+def encargo_cancelar_cliente(id_encargo):
+    conn = conexion_de_sesion()
+    cur = conn.cursor()
+    # El "id_client IN (...)" evita que un cliente cancele encargos de otro
+    error = None
+    try:
+        cur.execute(
+            """UPDATE encargo SET estatus = 'cancelado'
+               WHERE id_encargo = %s AND estatus = 'pendiente'
+                 AND id_client IN (SELECT id_client FROM cliente WHERE id_usuario = %s)
+               RETURNING id_encargo""",
+            (id_encargo, session['id']),
+        )
+        if cur.fetchone() is None:
+            conn.rollback()
+            return jsonify(error='No se encontró un encargo pendiente para cancelar'), 404
+        conn.commit()
+    except psycopg2.Error as e:
+        conn.rollback()
+        error = mensaje_de(e)
+    finally:
+        conn.close()
+    return (jsonify(error=error), 400) if error else jsonify(mensaje='Encargo cancelado')
+
+
+@app.get('/api/gestion/encargos')
+@solo_rol(*PERSONAL)
+def gestion_encargos():
+    estatus = request.args.get('estatus') or None    # vacío = todos
+    if estatus and estatus not in ESTATUS_ENCARGO:
+        return jsonify(error='Estatus no válido'), 400
+    conn = conexion_de_sesion()
+    cur = conn.cursor()
+    cur.execute(
+        """SELECT e.id_encargo, c.nombre, c.ap, c.telefono, pr.nom_prod, tv.nom_tipo_venta, e.cantidad,
+                  e.fecha_entrega, e.tipo_entrega, e.observaciones, e.estatus, e.id_ped, pr.stock
+           FROM encargo e
+           JOIN cliente c           ON c.id_client = e.id_client
+           JOIN presentprodvent pv  ON pv.id_tipo_prod_vent = e.id_tipo_prod_vent
+           JOIN producto pr         ON pr.id_prod = pv.id_prod
+           JOIN tipoventa tv        ON tv.id_tipo_venta = pv.id_tipo_venta
+           WHERE (%s::text IS NULL OR e.estatus = %s)
+           ORDER BY (e.estatus = 'pendiente') DESC, e.fecha_entrega, e.id_encargo""",
+        (estatus, estatus),
+    )
+    filas = cur.fetchall()
+    conn.close()
+    return jsonify([
+        {'id': f[0], 'cliente': f'{descifrar(f[1])} {descifrar(f[2]) or ""}'.strip(), 'telefono': descifrar(f[3]) or '',
+         'producto': f[4], 'tipo': f[5], 'cantidad': f[6], 'fecha_entrega': f[7].strftime('%d/%m/%Y'),
+         'tipo_entrega': f[8], 'observaciones': f[9] or '', 'estatus': f[10], 'id_ped': f[11], 'stock': f[12]}
+        for f in filas
+    ])
+
+
+@app.post('/api/gestion/encargos')
+@solo_rol(*PERSONAL)
+def gestion_encargo_crear():
+    # NUEVO: el Vendedor o el Administrador registran un encargo a nombre de un cliente
+    # (por ejemplo, cuando el cliente lo pide por teléfono o en mostrador). Mismas reglas que el del cliente.
+    d = request.get_json(silent=True) or {}
+    tipo = d.get('tipo_entrega', 'pickup')
+    try:
+        id_client = int(d.get('id_client'))
+    except (TypeError, ValueError):
+        return jsonify(error='Elige al cliente del encargo'), 400
+    try:
+        cantidad = int(d.get('cantidad', 0))
+    except (TypeError, ValueError):
+        cantidad = 0
+    if cantidad <= 0:
+        return jsonify(error='Escribe una cantidad válida'), 400
+    try:
+        fecha = date.fromisoformat(d.get('fecha_entrega') or '')
+    except (TypeError, ValueError):
+        return jsonify(error='Elige la fecha del encargo'), 400
+    if fecha <= date.today():
+        return jsonify(error='Un encargo es para una fecha posterior a hoy'), 400
+    if tipo not in ('pickup', 'domicilio'):
+        return jsonify(error='Tipo de entrega no válido'), 400
+    observaciones = (d.get('observaciones') or '').strip()
+    if len(observaciones) > 300:
+        return jsonify(error='Los comentarios pueden tener máximo 300 caracteres'), 400
+
+    conn = conexion_de_sesion()
+    cur = conn.cursor()
+    try:
+        cur.execute('SELECT id_direc FROM cliente WHERE id_client = %s AND estado = TRUE', (id_client,))
+        fila = cur.fetchone()
+        if fila is None:
+            return jsonify(error='El cliente no existe o está desactivado'), 404
+        if (DIRECCION_EN_TODO_PEDIDO or tipo == 'domicilio') and not direccion_completa(cur, fila[0]):
+            return jsonify(error='Este cliente no tiene dirección completa (calle, número y cruzamientos). '
+                                 'Regístrala primero en Clientes.', codigo='sin_direccion'), 400
+        cur.execute(
+            """SELECT p.stock, p.estado FROM presentprodvent pv
+               JOIN producto p ON p.id_prod = pv.id_prod WHERE pv.id_tipo_prod_vent = %s""",
+            (d.get('id'),),
+        )
+        prod = cur.fetchone()
+        if prod is None or not prod[1]:
+            return jsonify(error='Ese producto no está disponible en el menú'), 404
+        if prod[0] > 0:
+            return jsonify(error='Este producto sí hay en existencia: regístralo como pedido normal'), 400
+        cur.execute(
+            """INSERT INTO encargo (id_client, id_tipo_prod_vent, cantidad, fecha_entrega, tipo_entrega, observaciones)
+               VALUES (%s, %s, %s, %s, %s, %s) RETURNING id_encargo""",
+            (id_client, d.get('id'), cantidad, fecha, tipo, observaciones or None),
+        )
+        id_encargo = cur.fetchone()[0]
+        conn.commit()
+    except psycopg2.Error as e:
+        conn.rollback()
+        return jsonify(error=mensaje_de(e)), 400
+    finally:
+        conn.close()
+    return jsonify(id_encargo=id_encargo), 201
+
+
+@app.post('/api/gestion/encargos/<int:id_encargo>/convertir')
+@solo_rol(*PERSONAL)
+def gestion_encargo_convertir(id_encargo):
+    # Cuando ya hay existencia, el encargo se vuelve un pedido normal (con los mismos triggers y reglas de siempre).
+    conn = conexion_de_sesion()
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            """SELECT e.id_client, e.id_tipo_prod_vent, e.cantidad, e.fecha_entrega, e.tipo_entrega, e.observaciones,
+                      c.id_direc, c.estado
+               FROM encargo e JOIN cliente c ON c.id_client = e.id_client
+               WHERE e.id_encargo = %s AND e.estatus = 'pendiente' FOR UPDATE OF e""",
+            (id_encargo,),
+        )
+        fila = cur.fetchone()
+        if fila is None:
+            return jsonify(error='El encargo no existe o ya fue atendido o cancelado. Actualiza la lista.'), 409
+        id_client, id_pres, cantidad, fecha, tipo, observaciones, id_direc, activo = fila
+        if not activo:
+            return jsonify(error='El cliente está desactivado'), 400
+        if (DIRECCION_EN_TODO_PEDIDO or tipo == 'domicilio') and not direccion_completa(cur, id_direc):
+            return jsonify(error='Este cliente no tiene dirección completa (calle, número y cruzamientos). '
+                                 'Regístrala primero en Clientes.', codigo='sin_direccion'), 400
+        entrega = datetime.combine(max(fecha, date.today()), time(23, 59))   # si la fecha ya pasó, se toma hoy
+        cur.execute(
+            """INSERT INTO pedidos (fecha_entrega, observaciones, tipo_entrega, id_client)
+               VALUES (%s, %s, %s, %s) RETURNING id_ped""",
+            (entrega, observaciones, tipo, id_client),
+        )
+        id_ped = cur.fetchone()[0]
+        for id_prod, id_tipo, cant in lineas_de_items(cur, [{'id': id_pres, 'cantidad': cantidad}]):
+            cur.execute('SELECT estado FROM producto WHERE id_prod = %s', (id_prod,))
+            if not (cur.fetchone() or [False])[0]:
+                raise ValueError('El producto no está disponible')
+            # Si todavía no hay existencia, el trigger de la base rechaza esto y no se guarda nada
+            cur.execute(
+                'INSERT INTO detallepedido (cantidad, id_prod, id_tipo_venta, id_ped) VALUES (%s, %s, %s, %s)',
+                (cant, id_prod, id_tipo, id_ped),
+            )
+        cur.execute("UPDATE encargo SET estatus = 'atendido', id_ped = %s WHERE id_encargo = %s", (id_ped, id_encargo))
+        conn.commit()
+    except (psycopg2.Error, ValueError, TypeError) as e:
+        conn.rollback()
+        return jsonify(error=mensaje_de(e)), 400
+    finally:
+        conn.close()
+    return jsonify(id_ped=id_ped), 201
+
+
+@app.post('/api/gestion/encargos/<int:id_encargo>/cancelar')
+@solo_rol(*PERSONAL)
+def gestion_encargo_cancelar(id_encargo):
+    conn = conexion_de_sesion()
+    cur = conn.cursor()
+    try:
+        cur.execute("UPDATE encargo SET estatus = 'cancelado' WHERE id_encargo = %s AND estatus = 'pendiente' RETURNING id_encargo",
+                    (id_encargo,))
+        if cur.fetchone() is None:
+            conn.rollback()
+            return jsonify(error='El encargo ya fue atendido o cancelado. Actualiza la lista.'), 409
+        conn.commit()
+    except psycopg2.Error as e:
+        conn.rollback()
+        return jsonify(error=mensaje_de(e)), 400
+    finally:
+        conn.close()
+    return jsonify(mensaje='Encargo cancelado')
 
 
 # ---------------------------------------------------------------- CREAR USUARIOS (desde la terminal)

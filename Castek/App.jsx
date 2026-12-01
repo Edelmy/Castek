@@ -5,9 +5,11 @@ import { API, pedir } from "./api";
 import { AvisosProvider } from "./components/Avisos";
 import Login from "./vistaLogin/login";
 import CrearCuenta from "./vistaLogin/crearCuenta";
+import CambiarPassword from "./vistaLogin/cambiarPassword";   // NUEVO: cambio obligatorio de contraseña
 import RegistrarCompra from "./vistaVendedor/registrarCompra";
 import PedidosVendedor from "./vistaVendedor/pedidos";
 import Ventas from "./vistaVendedor/ventas";
+import EncargosPersonal from "./vistaVendedor/encargos";   // NUEVO: encargos de productos sin existencia
 
 import AdminProductos from "./vistaAdmin/productos";
 import Clientes from "./vistaAdmin/clientes";
@@ -15,6 +17,7 @@ import Usuarios from "./vistaAdmin/usuarios";
 import Gastos from "./vistaAdmin/gastos";
 import Caja from "./vistaAdmin/caja";
 import Reportes from "./vistaAdmin/reportes";
+import NosotrosAdmin from "./vistaAdmin/nosotros";   // MODIFICADO: el administrador edita el módulo Nosotros
 import ReciboVendedor from "./vistaVendedor/reciboVendedor";
 
 import Nosotros from "./vistaCliente/nosotros";
@@ -24,6 +27,7 @@ import Favoritos from "./vistaCliente/favoritos";
 import Registro from "./vistaCliente/registro";
 import Historial from "./vistaCliente/historial";
 import Recibo from "./vistaCliente/recibo";
+import Encargos from "./vistaCliente/encargos";   // NUEVO: el cliente encarga productos agotados
 
 // A qué pantalla va cada rol después de iniciar sesión.
 // Los nombres deben ser iguales a los de la tabla "rol" en PostgreSQL.
@@ -38,6 +42,7 @@ const inicioDe = {
 //   - Con otro rol        -> lo manda a su propia pantalla
 function Protegida({ sesion, rol, children }) {
   if (!sesion) return <Navigate to="/login" replace />;
+  if (sesion.debe_cambiar) return <Navigate to="/cambiar-password" replace />;   // NUEVO: contraseña restablecida por el administrador
   if (sesion.rol !== rol) return <Navigate to={inicioDe[sesion.rol] ?? "/login"} replace />;
   return children;
 }
@@ -124,7 +129,8 @@ export default function App() {
   if (cargando) return null;
 
   // Si ya hay sesión y el rol existe, /login lo manda a su pantalla
-  const destino = sesion && inicioDe[sesion.rol];
+  // NUEVO: con contraseña temporal, primero va a cambiarla
+  const destino = sesion && (sesion.debe_cambiar ? "/cambiar-password" : inicioDe[sesion.rol]);
 
   return (
     <AvisosProvider>
@@ -136,6 +142,16 @@ export default function App() {
           element={destino ? <Navigate to={destino} replace /> : <Login alEntrar={setSesion} />}
         />
 
+        {/* NUEVO: pantalla de cambio obligatorio de contraseña */}
+        <Route
+          path="/cambiar-password"
+          element={
+            !sesion ? <Navigate to="/login" replace />
+            : !sesion.debe_cambiar ? <Navigate to={inicioDe[sesion.rol] ?? "/login"} replace />
+            : <CambiarPassword alTerminar={() => setSesion({ ...sesion, debe_cambiar: false })} />
+          }
+        />
+
         <Route path="/crear-cuenta" element={destino ? <Navigate to={destino} replace /> : <CrearCuenta />} />
 
         {/* Vista del Vendedor (pantallas con datos de ejemplo por ahora) */}
@@ -144,6 +160,7 @@ export default function App() {
         <Route path="/vendedor/pedidos" element={vendedor(<PedidosVendedor />)} />
         <Route path="/vendedor/recibo/:id" element={vendedor(<ReciboVendedor />)} />
         <Route path="/vendedor/ventas" element={vendedor(<Ventas />)} />
+        <Route path="/vendedor/encargos" element={vendedor(<EncargosPersonal />)} />   {/* NUEVO */}
 
         {/* Vista del Administrador */}
         <Route path="/administrador" element={<Navigate to="/admin/productos" replace />} />
@@ -152,11 +169,13 @@ export default function App() {
         <Route path="/admin/ventas" element={admin(<Ventas rol="admin" />)} />
         <Route path="/admin/registrar" element={admin(<RegistrarCompra rol="admin" />)} />
         <Route path="/admin/recibo/:id" element={admin(<ReciboVendedor rol="admin" />)} />
+        <Route path="/admin/encargos" element={admin(<EncargosPersonal rol="admin" />)} />   {/* NUEVO */}
         <Route path="/admin/clientes" element={admin(<Clientes />)} />
         <Route path="/admin/usuarios" element={admin(<Usuarios />)} />
         <Route path="/admin/gastos" element={admin(<Gastos />)} />
         <Route path="/admin/caja" element={admin(<Caja />)} />
         <Route path="/admin/reportes" element={admin(<Reportes />)} />
+        <Route path="/admin/nosotros" element={admin(<NosotrosAdmin />)} />   {/* MODIFICADO: nueva opción del administrador */}
 
         {/* Vista del Cliente: las mismas pantallas de antes, ahora protegidas */}
         <Route path="/nosotros" element={cliente(<Nosotros />)} />
@@ -165,6 +184,7 @@ export default function App() {
         <Route path="/favoritos" element={cliente(<Favoritos {...tienda} />)} />
         <Route path="/registro" element={cliente(<Registro />)} />
         <Route path="/historial" element={cliente(<Historial />)} />
+        <Route path="/encargos" element={cliente(<Encargos {...tienda} />)} />   {/* NUEVO */}
         <Route path="/recibo/:id" element={cliente(<Recibo />)} />
         <Route path="/recibo" element={<Navigate to="/historial" replace />} />
 

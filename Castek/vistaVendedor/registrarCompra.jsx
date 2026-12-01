@@ -14,16 +14,19 @@ const menus = {
     ["Registrar Compra", "/vendedor/registrar", "/imagenes/caja.png"],
     ["Ventas", "/vendedor/ventas", "/imagenes/ventas.png"],
     ["Pedidos", "/vendedor/pedidos", "/imagenes/bolsa.png"],
+    ["Encargos", "/vendedor/encargos", "/imagenes/recoger.png"],   // NUEVO
   ],
   admin: [
     ["Productos", "/admin/productos", "/imagenes/productos.png"],
     ["Pedidos", "/admin/pedidos", "/imagenes/bolsa.png"],
+    ["Encargos", "/admin/encargos", "/imagenes/recoger.png"],   // NUEVO
     ["Ventas", "/admin/ventas", "/imagenes/ventas.png"],
     ["Clientes", "/admin/clientes", "/imagenes/usuario.png"],
     ["Usuarios", "/admin/usuarios", "/imagenes/usuarios.png"],
     ["Gastos", "/admin/gastos", "/imagenes/gastos.png"],
     ["Caja", "/admin/caja", "/imagenes/caja.png"],
     ["Reportes", "/admin/reportes", "/imagenes/reportes.png"],
+    ["Nosotros", "/admin/nosotros", "/imagenes/cupcake.png"],   // MODIFICADO: editar el módulo Nosotros
   ],
 };
 

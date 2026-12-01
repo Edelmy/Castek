@@ -18,6 +18,8 @@ export default function CrearCuenta() {
     setError("");
     const datos = Object.fromEntries(new FormData(e.target)); // { nombre, ap, ..., usuario, password }
     if (datos.password !== datos.repetir) return setError("Las contraseñas no coinciden");
+    // MODIFICADO: se limpian espacios sobrantes antes de enviar
+    for (const k of ["usuario", "nombre", "ap", "am", "telefono", "calle", "numero", "cruzamientos"]) datos[k] = (datos[k] ?? "").trim();
 
     const { ok, datos: r } = await pedir("/registro", "POST", datos);
     if (!ok) return setError(r.error);
@@ -43,7 +45,7 @@ export default function CrearCuenta() {
 
           <h3>Tu cuenta</h3>
           <div className="doble">
-            <label>Usuario <input name="usuario" required /></label>
+            <label>Usuario <input name="usuario" pattern="[A-Za-z0-9_.\-]{3,30}" title="De 3 a 30 caracteres: letras, números, punto, guion o guion bajo (sin espacios)" autoComplete="username" required /></label>   {/* MODIFICADO: formato de usuario validado */}
             <label>Contraseña (mín. 6) <input name="password" type="password" minLength="6" required /></label>
             <label>Repite la contraseña <input name="repetir" type="password" minLength="6" required /></label>
           </div>

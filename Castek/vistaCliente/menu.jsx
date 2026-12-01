@@ -1,4 +1,6 @@
+import { Link } from "react-router-dom";
 import Navbar from "../components/Navbar";
+import BotonCarrito from "../components/BotonCarrito";   // MODIFICADO: botón del carrito con contador
 import "../styles/menu.css";
 
 // La base de datos no guarda imágenes: aquí se asocia cada foto con el nombre del producto.
@@ -40,7 +42,11 @@ export function Tarjeta({ id, id_prod, nombre, precio, imagen, stock, favoritos,
 
       <footer>
         {stock <= 0 ? (
-          <b>AGOTADO</b>
+          // NUEVO: agotado hoy, pero se puede encargar para una fecha futura
+          <>
+            <b>AGOTADO</b>
+            <Link className="boton encargar" to={`/encargos?producto=${id}`}>Encargar para después</Link>
+          </>
         ) : cantidad ? (
           <>
             <span className="boton">Seleccionado</span>
@@ -69,6 +75,8 @@ export default function Menu(props) {
         {productos.length === 0 && <p>No hay productos disponibles por ahora.</p>}
         {productos.map((p) => <Tarjeta key={p.id} {...p} {...props} />)}
       </main>
+      {/* MODIFICADO: botón flotante del carrito (contador de artículos) -> lleva a Pedidos */}
+      <BotonCarrito carrito={props.carrito} />
     </>
   );
 }

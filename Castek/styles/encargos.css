@@ -1,0 +1,21 @@
+/* NUEVO: arregla la pantalla de Encargos del cliente (el formulario y la tabla ya no se encimán) */
+.pedido.encargos { align-items: flex-start; }
+
+.pedido.encargos > form {
+    flex: 0 0 auto;
+    width: 360px;
+    max-width: 100%;
+    grid-template-columns: 105px minmax(0, 1fr);   /* minmax(0, ...) evita que un campo ancho empuje al resto */
+}
+.pedido.encargos > form :is(input, select) { width: 100%; min-width: 0; box-sizing: border-box; }
+.pedido.encargos > form .ancho { grid-column: 1 / -1; }
+.pedido.encargos > form .boton { justify-self: center; }
+
+.pedido.encargos > section { flex: 1 1 420px; min-width: 0; }
+.tabla-encargos { width: 100%; overflow-x: auto; }   /* si la tabla es más ancha que la pantalla, se desliza sola */
+.pedido.encargos table { width: 100%; }
+.pedido.encargos td, .pedido.encargos th { padding: 6px 8px; }
+
+@media (max-width: 650px) {
+    .pedido.encargos > form { width: 100%; }
+}
